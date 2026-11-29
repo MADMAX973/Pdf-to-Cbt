@@ -213,9 +213,10 @@ def build_questions(pages):
     return {"questions": questions, "scanned_pages": scanned}
 
 
-def read_pages(doc):
+def read_pages(doc, last_page=None):
     pages = []
-    for page in doc:
+    for number in range(min(last_page or doc.page_count, doc.page_count)):
+        page = doc[number]
         drawings = [tuple(d["rect"]) for d in page.get_drawings()
                     if not (d["type"] == "f" and d.get("fill") == (1.0, 1.0, 1.0))]
         pages.append({
@@ -228,14 +229,18 @@ def read_pages(doc):
     return pages
 
 
-def extract(pdf_path, out_dir):
-    """Write questions.json and one PNG per question part into out_dir."""
+def extract(pdf_path, out_dir, last_page=None):
+    """Write questions.json and one PNG per question part into out_dir.
+
+    Pages after last_page are ignored. An "Answer Key" heading still ends the
+    questions if it comes earlier.
+    """
     import pymupdf
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     with pymupdf.open(pdf_path) as doc:
-        result = build_questions(read_pages(doc))
+        result = build_questions(read_pages(doc, last_page))
         for q in result["questions"]:
             q["images"] = []
             for part, segment in enumerate(q["segments"], start=1):

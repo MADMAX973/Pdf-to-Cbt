@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import './style.css';
@@ -12,37 +12,154 @@ function pageHint(page) {
   return page.text_available ? 'Text found' : 'Scanned/image page';
 }
 
+async function api(url, options, fallback) {
+  const response = await fetch(API + url, options);
+  const body = await response.text();
+  let result;
+  try {
+    result = JSON.parse(body);
+  } catch {
+    throw Error(`The backend did not answer properly (HTTP ${response.status}). Is it running?`);
+  }
+  if (!response.ok) throw Error(typeof result.detail === 'string' ? result.detail : fallback);
+  return result;
+}
+
+const subjectName = q => q.subject === 'Unknown' ? 'No subject' : q.subject;
+
+function Questions({result}) {
+  const [index, setIndex] = useState(0);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  const viewer = useRef(null);
+
+  // The number list is below the question, so bring the question back into view.
+  function open(i) {
+    setIndex(i);
+    viewer.current.scrollIntoView({block: 'start'});
+  }
+
+  const all = result.questions;
+  const flagged = all.filter(q => q.needs_review).length;
+  const shown = onlyFlagged ? all.filter(q => q.needs_review) : all;
+  const position = Math.min(index, shown.length - 1);
+  const question = shown[position];
+
+  const groups = [];
+  shown.forEach((q, i) => {
+    const name = subjectName(q);
+    if (groups.at(-1)?.name !== name) groups.push({name, items: []});
+    groups.at(-1).items.push({q, i});
+  });
+  const totals = {};
+  all.forEach(q => totals[subjectName(q)] = (totals[subjectName(q)] || 0) + 1);
+
+  return <>
+    <div className="summary">
+      <b>{result.count} questions found</b>
+      <div className="chips">
+        {Object.entries(totals).map(([name, n]) => <span key={name}>{name}: {n}</span>)}
+        <span>Need review: {flagged}</span>
+      </div>
+      <small>Check that these counts match your paper. "Need review: 0" does not guarantee every question is correct.</small>
+      {flagged > 0 && <label className="check">
+        <input type="checkbox" checked={onlyFlagged}
+          onChange={e => { setOnlyFlagged(e.target.checked); setIndex(0); }}/>
+        Show only questions needing review
+      </label>}
+    </div>
+
+    <div className="viewer" ref={viewer}>
+      <div className="viewerHead">
+        <b>{subjectName(question)} · Q{question.printed_number}</b>
+        <small>{position + 1} of {shown.length} · PDF page {question.segments.map(s => s.page).join(', ')}</small>
+        <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? 'Fit width' : 'Zoom in'}</button>
+      </div>
+      {question.needs_review && <div className="warning">
+        <AlertCircle size={16}/> Check this one: {question.problems.join('; ')}
+      </div>}
+      <div className="crops">
+        <div className={zoom ? 'stack zoomed' : 'stack'}>
+          {question.image_urls.map((url, i) =>
+            <img key={url} src={API + url} alt={`Question ${question.printed_number}, part ${i + 1}`}/>)}
+        </div>
+      </div>
+      <details>
+        <summary>Extracted text (may miss equations; trust the image)</summary>
+        <p>{question.text || '(no text)'}</p>
+        {question.options.map(o =>
+          <p key={o.label}>({o.label}) {o.text || (o.has_picture ? '[picture]' : '(no text)')}</p>)}
+      </details>
+      <div className="nav">
+        <button className="btn" disabled={position === 0} onClick={() => setIndex(position - 1)}>Previous</button>
+        <button className="btn" disabled={position === shown.length - 1} onClick={() => setIndex(position + 1)}>Next</button>
+      </div>
+    </div>
+
+    <div className="palette">
+      {groups.map(group => <div key={group.items[0].q.id}>
+        <h3>{group.name}</h3>
+        <div className="numbers">
+          {group.items.map(({q, i}) =>
+            <button key={q.id}
+              className={[i === position && 'active', q.needs_review && 'flag'].filter(Boolean).join(' ')}
+              onClick={() => open(i)}>{q.printed_number}</button>)}
+        </div>
+      </div>)}
+    </div>
+  </>;
+}
+
 function App() {
   const [paper, setPaper] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [idx, setIdx] = useState(0);
+  const [lastPage, setLastPage] = useState('');
+  const [extracting, setExtracting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [view, setView] = useState('pages');
+  const [run, setRun] = useState(0);
 
   async function upload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     setError('');
     setPaper(null);
+    setResult(null);
+    setLastPage('');
+    setView('pages');
     setBusy(true);
     const data = new FormData();
     data.append('file', file);
     try {
-      const response = await fetch(API + '/api/papers', {method: 'POST', body: data});
-      const body = await response.text();
-      let result;
-      try {
-        result = JSON.parse(body);
-      } catch {
-        throw Error(`The backend did not answer properly (HTTP ${response.status}). Is it running?`);
-      }
-      if (!response.ok) throw Error(result.detail || 'Upload failed');
+      const uploaded = await api('/api/papers', {method: 'POST', body: data}, 'Upload failed');
       setIdx(0);
-      setPaper(result);
+      setPaper(uploaded);
     } catch (x) {
       setError(x.message);
     } finally {
       setBusy(false);
       e.target.value = '';
+    }
+  }
+
+  async function extractQuestions(e) {
+    e.preventDefault();
+    setError('');
+    setResult(null);
+    setView('pages');
+    setExtracting(true);
+    const query = lastPage ? '?last_page=' + encodeURIComponent(lastPage) : '';
+    try {
+      const found = await api(`/api/papers/${paper.paper_id}/extract${query}`, {method: 'POST'}, 'Extraction failed');
+      setResult(found);
+      setRun(n => n + 1);
+      if (found.count) setView('questions');
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setExtracting(false);
     }
   }
 
@@ -60,7 +177,7 @@ function App() {
     <section className="hero">
       <p className="eyebrow">YOUR QUESTION BANK WORKSPACE</p>
       <h1>Turn NEET PDFs into<br/><span>practice tests.</span></h1>
-      <p>Upload a paper and inspect its pages. Question extraction and tests are being built next.</p>
+      <p>Upload a paper, extract its questions and check them. Tests are being built next.</p>
     </section>
 
     <section className="upload">
@@ -68,11 +185,11 @@ function App() {
       <div className="uploadText"><b>Upload question paper</b><small>PDF only · Maximum 100 MB</small></div>
       <label className="btn">
         {busy ? 'Processing…' : 'Choose PDF'}
-        <input type="file" accept="application/pdf,.pdf" onChange={upload} disabled={busy}/>
+        <input type="file" accept="application/pdf,.pdf" onChange={upload} disabled={busy || extracting}/>
       </label>
     </section>
 
-    {error && <div className="error"><AlertCircle size={17}/>{error}</div>}
+    {error && !paper && <div className="error"><AlertCircle size={17}/>{error}</div>}
     {busy && <p className="notice">Rendering PDF pages…</p>}
 
     {paper && <>
@@ -84,7 +201,30 @@ function App() {
         </div>
         <span className="ok"><CheckCircle2 size={16}/> Processed</span>
       </div>
-      <div className="workspace">
+      <form className="extractBar" onSubmit={extractQuestions}>
+        <label>
+          Last question page <small>(optional: stop before answer keys or solutions)</small>
+          <input type="number" inputMode="numeric" min="1" max={paper.page_count} value={lastPage}
+            placeholder={`1 to ${paper.page_count}`} onChange={e => setLastPage(e.target.value)}/>
+        </label>
+        <button className="btn" disabled={extracting}>{extracting ? 'Extracting…' : 'Extract questions'}</button>
+      </form>
+      {extracting && <p className="notice">Finding questions and saving their images. This can take a minute.</p>}
+      {error && <div className="error"><AlertCircle size={17}/>{error}</div>}
+      {result && result.scanned_pages.length > 0 && <p className="notice">
+        Pages with no text were skipped (scanned pages are not supported yet): {result.scanned_pages.join(', ')}
+      </p>}
+      {result && !result.count && <p className="notice">
+        No questions found. For now only papers numbered "1)" with options "(1)" to "(4)" are supported.
+      </p>}
+
+      {result && result.count > 0 && <div className="tabs">
+        <button className={view === 'questions' ? 'active' : ''} onClick={() => setView('questions')}>Questions</button>
+        <button className={view === 'pages' ? 'active' : ''} onClick={() => setView('pages')}>PDF pages</button>
+      </div>}
+      {result && result.count > 0 && <div hidden={view !== 'questions'}><Questions key={run} result={result}/></div>}
+
+      {view === 'pages' && <div className="workspace">
         <aside>
           <h3>Pages ({paper.page_count})</h3>
           {paper.pages.map((p, i) =>
@@ -96,7 +236,7 @@ function App() {
           <div className="previewHead"><b>Page {page.page_number}</b></div>
           <img src={API + page.image_url} alt={'PDF page ' + page.page_number}/>
         </section>
-      </div>
+      </div>}
     </>}
 
     {!paper && !busy && <div className="steps">

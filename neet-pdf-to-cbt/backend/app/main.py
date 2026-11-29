@@ -1,11 +1,15 @@
 from pathlib import Path
 from uuid import uuid4
 import re
+import shutil
+import time
 
-import fitz
+import pymupdf
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+
+from .extractor import extract
 
 BASE = Path(__file__).resolve().parents[1]
 DATA = BASE / "data"
@@ -14,10 +18,11 @@ for folder in (UPLOADS, RENDERS):
     folder.mkdir(parents=True, exist_ok=True)
 
 MAX_PDF_BYTES = 100 * 1024 * 1024
+PAPER_ID = re.compile(r"[0-9a-f]{12}")
 # A line starting like "12." or "12)". Only a rough hint, not question extraction.
 QUESTION_LABEL = re.compile(r"(?m)^\s*(\d{1,3})[.)]\s+")
 
-app = FastAPI(title="PDF to CBT API", version="0.3.0")
+app = FastAPI(title="PDF to CBT API", version="0.4.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -47,9 +52,9 @@ async def upload_paper(file: UploadFile = File(...)):
     pdf_path.write_bytes(raw)
     try:
         pages = []
-        with fitz.open(pdf_path) as doc:
+        with pymupdf.open(pdf_path) as doc:
             for number, page in enumerate(doc, start=1):
-                pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5), alpha=False)
                 name = f"{paper_id}-page-{number}.png"
                 pix.save(RENDERS / name)
                 text = page.get_text("text")
@@ -68,3 +73,32 @@ async def upload_paper(file: UploadFile = File(...)):
         for image in RENDERS.glob(f"{paper_id}-page-*.png"):
             image.unlink(missing_ok=True)
         raise HTTPException(422, f"Could not process this PDF: {exc}")
+
+
+# A plain "def" (not async) so a long extraction does not freeze other requests.
+@app.post("/api/papers/{paper_id}/extract")
+def extract_questions(paper_id: str, last_page: int | None = None):
+    pdf_path = UPLOADS / f"{paper_id}.pdf"
+    if not PAPER_ID.fullmatch(paper_id) or not pdf_path.is_file():
+        raise HTTPException(404, "Paper not found. Please upload it again.")
+    with pymupdf.open(pdf_path) as doc:
+        page_count = doc.page_count
+    if last_page is not None and not 1 <= last_page <= page_count:
+        raise HTTPException(400, f"Last question page must be between 1 and {page_count}.")
+
+    # Each paper has its own folder, replaced on every run.
+    folder = f"{paper_id}-questions"
+    out_dir = RENDERS / folder
+    shutil.rmtree(out_dir, ignore_errors=True)
+    try:
+        result = extract(pdf_path, out_dir, last_page)
+    except Exception as exc:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise HTTPException(422, f"Could not extract questions: {exc}")
+
+    # The version stops the browser showing old images after a second run.
+    version = int(time.time() * 1000)
+    for question in result["questions"]:
+        question["image_urls"] = [f"/files/renders/{folder}/{name}?v={version}"
+                                  for name in question["images"]]
+    return {"paper_id": paper_id, "count": len(result["questions"]), **result}
