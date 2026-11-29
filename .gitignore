@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Installed packages and build output
+node_modules/
+dist/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Uploaded papers and rendered pages
+neet-pdf-to-cbt/backend/data/
+
+# Local copies
+pdf-cbt-source.zip
+step*.zip
