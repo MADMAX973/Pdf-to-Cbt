@@ -9,7 +9,7 @@ const clock = seconds => {
 };
 const modeName = mode => mode === 'exam' ? 'Exam' : 'Practice';
 
-function bySubject(questions) {
+export function bySubject(questions) {
   const groups = [];
   questions.forEach((q, i) => {
     const name = subjectName(q);
@@ -19,7 +19,7 @@ function bySubject(questions) {
   return groups;
 }
 
-function QuestionImage({question}) {
+export function QuestionImage({question}) {
   const [zoom, setZoom] = useState(false);
   return <>
     <div className="viewerHead">
@@ -37,7 +37,7 @@ function QuestionImage({question}) {
 }
 
 // Shown on a saved paper: start, continue or look back at tests.
-export function TestPanel({paperId, questions, onOpen, onAttempts}) {
+export function TestPanel({paperId, questions, keyVersion, onOpen, onAttempts}) {
   const kept = questions.filter(q => !q.removed);
   const subjects = [...new Set(kept.map(q => q.subject))];
   const [attempts, setAttempts] = useState(null);
@@ -56,12 +56,12 @@ export function TestPanel({paperId, questions, onOpen, onAttempts}) {
     try {
       const rows = await api(`/api/papers/${paperId}/attempts`, undefined, 'Could not load tests');
       setAttempts(rows);
-      onAttempts(rows.length);
+      onAttempts(rows);
     } catch (x) {
       setError(x.message);
     }
   }
-  useEffect(() => { load(); }, [paperId]);
+  useEffect(() => { load(); }, [paperId, keyVersion]);
 
   async function start(e) {
     e.preventDefault();
@@ -133,7 +133,10 @@ export function TestPanel({paperId, questions, onOpen, onAttempts}) {
     {attempts?.map(a => <div className="savedRow" key={a.attempt_id}>
       <button className="savedOpen" onClick={() => onOpen(a.attempt_id)}>
         <b>{a.submitted ? label(a) : 'Continue: ' + label(a)}</b>
-        <small>{new Date(a.created_at * 1000).toLocaleString()} · {a.attempted} of {a.total} attempted</small>
+        <small>
+          {new Date(a.created_at * 1000).toLocaleString()} · {a.attempted} of {a.total} attempted
+          {a.score && ` · score ${a.score.score} / ${a.score.max}`}
+        </small>
       </button>
       <button className="plain danger" onClick={() => remove(a)}>{a.submitted ? 'Delete' : 'Discard'}</button>
     </div>)}
@@ -384,7 +387,8 @@ function Running({attempt, onSubmitted, onReload, onExit}) {
 }
 
 function Summary({attempt, onExit}) {
-  const {questions, answers, marked} = attempt;
+  const {questions, answers, marked, key, score} = attempt;
+  const result = q => !key[q.id] ? '' : !answers[q.id] ? 'blank' : answers[q.id] === key[q.id] ? 'right' : 'wrong';
   const [open, setOpen] = useState(null);
   const answered = Object.keys(answers).length;
   const shown = open === null ? null : questions[open];
@@ -396,29 +400,40 @@ function Summary({attempt, onExit}) {
     <div className="summary">
       <b>{modeName(attempt.mode)} test submitted</b>
       <small>{attempt.filename} · {attempt.subject || 'All subjects'}</small>
+      {score && <p className="score">{score.score} <small>out of {score.max}</small></p>}
       <div className="chips">
+        {score && <>
+          <span>Correct: {score.correct} (+{4 * score.correct})</span>
+          <span>Wrong: {score.wrong} (−{score.wrong})</span>
+          <span>Unanswered with a key: {score.unanswered} (0)</span>
+          {score.unscored > 0 && <span>Not scored, no key: {score.unscored}</span>}
+        </>}
         <span>Total: {questions.length}</span>
         <span>Attempted: {answered}</span>
         <span>Unanswered: {questions.length - answered}</span>
         <span>Marked for review: {marked.length}</span>
         <span>Time taken: {clock(attempt.elapsed)}</span>
       </div>
-      <small>No score is shown because there is no answer key yet. Your answers are saved.</small>
+      <small>{score
+        ? 'Marking: +4 correct, −1 wrong, 0 unanswered. The score is only as accurate as the saved answer key.'
+        : 'No score is shown because there is no answer key. Your answers are saved: add a key on the paper page, then open this result again.'}</small>
     </div>
 
     {shown && <div className="viewer" ref={image}>
       <QuestionImage key={shown.id} question={shown}/>
-      <p><b>Your answer: {answers[shown.id] || 'not answered'}</b></p>
+      <p><b>Your answer: {answers[shown.id] || 'not answered'}
+        {score && ` · Correct answer: ${key[shown.id] || 'not in key'}`}</b></p>
       <button className="plain" onClick={() => setOpen(null)}>Close</button>
     </div>}
 
     <div className="palette">
-      <p className="hint">Your selected option is shown under each question number. Tap one to see the question.</p>
+      <p className="hint">Your selected option is shown under each question number. Tap one to see the question.
+        {score && ' Green is correct, red is wrong, white was not answered or has no key.'}</p>
       {bySubject(questions).map(group => <div key={group.items[0].q.id}>
         <h3>{group.name}</h3>
         <div className="numbers choices">
           {group.items.map(({q, i}) =>
-            <button key={q.id} className={i === open ? 'here' : ''} onClick={() => setOpen(i)}>
+            <button key={q.id} className={`${result(q)} ${i === open ? 'here' : ''}`} onClick={() => setOpen(i)}>
               {q.printed_number}<small>{answers[q.id] || '–'}</small>
             </button>)}
         </div>

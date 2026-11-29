@@ -2,7 +2,7 @@
 
 One JSON file per attempt in data/attempts. The server owns the exam clock, so
 refreshing, leaving or changing the device clock does not add time.
-No answer is ever judged here.
+Answers are only marked after submitting, and only if the paper has a key.
 """
 import json
 import os
@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel
+
+from .answerkey import score
 
 ID = re.compile(r"[0-9a-f]{12}")
 GRACE = 15  # seconds allowed for the automatic submit to arrive
@@ -61,12 +63,22 @@ def add_attempt_routes(app, data_dir, load_paper):
             raise HTTPException(404, "Test not found. It may have been deleted.")
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def key_of(paper_id):
+        try:
+            return (load_paper(paper_id)["result"] or {}).get("key", {})
+        except HTTPException:
+            return {}
+
     def view(attempt):
         """What the browser receives, with the time left worked out here."""
         remaining = None
         if attempt["mode"] == "exam" and not attempt["submitted_at"]:
             remaining = max(0, attempt["deadline"] - time.time())
-        return {**attempt, "remaining": remaining}
+        # The key leaves the server only once the test has been submitted.
+        key = key_of(attempt["paper_id"]) if attempt["submitted_at"] else {}
+        return {**attempt, "remaining": remaining,
+                "key": {str(i): key[str(i)] for i in attempt["question_ids"] if str(i) in key},
+                "score": score(attempt, key)}
 
     def of_paper(paper_id):
         for path in folder.glob("*.json"):
@@ -131,7 +143,7 @@ def add_attempt_routes(app, data_dir, load_paper):
 
     @app.get("/api/papers/{paper_id}/attempts")
     def list_attempts(paper_id: str):
-        load_paper(paper_id)
+        key = key_of(load_paper(paper_id)["paper_id"])
         rows = []
         with lock:
             for a in list(of_paper(paper_id)):
@@ -141,6 +153,7 @@ def add_attempt_routes(app, data_dir, load_paper):
                     "attempt_id": a["attempt_id"], "mode": a["mode"], "subject": a["subject"],
                     "created_at": a["created_at"], "submitted": bool(a["submitted_at"]),
                     "attempted": len(a["answers"]), "total": len(a["question_ids"]),
+                    "score": score(a, key) if a["submitted_at"] else None,
                 })
         return sorted(rows, key=lambda r: r["created_at"], reverse=True)
 

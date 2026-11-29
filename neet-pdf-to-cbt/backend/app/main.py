@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .answerkey import add_key_routes
 from .attempts import add_attempt_routes
 from .extractor import extract
 
@@ -27,7 +28,7 @@ PAPER_ID = re.compile(r"[0-9a-f]{12}")
 # A line starting like "12." or "12)". Only a rough hint, not question extraction.
 QUESTION_LABEL = re.compile(r"(?m)^\s*(\d{1,3})[.)]\s+")
 
-app = FastAPI(title="PDF to CBT API", version="0.6.0")
+app = FastAPI(title="PDF to CBT API", version="0.7.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -212,3 +213,4 @@ def change_question(paper_id: str, question_id: int, change: QuestionChange):
 
 
 delete_attempts = add_attempt_routes(app, DATA, load_record)
+add_key_routes(app, load_record, save_record, LOCK, UPLOADS)

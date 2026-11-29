@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import {API, api, subjectName} from './api.js';
 import {Attempt, TestPanel} from './test.jsx';
+import {KeyPanel} from './key.jsx';
 import './style.css';
 
 
@@ -170,6 +171,18 @@ function App() {
   const [emptyRun, setEmptyRun] = useState(null);
   const [attemptId, setAttemptId] = useState(null);
   const [attemptCount, setAttemptCount] = useState(0);
+  const [unfinished, setUnfinished] = useState(false);
+  const [keyCount, setKeyCount] = useState(0);
+  const [keyVersion, setKeyVersion] = useState(0);
+
+  const onAttempts = rows => {
+    setAttemptCount(rows.length);
+    setUnfinished(rows.some(a => !a.submitted));
+  };
+  const onKey = (count, changed) => {
+    setKeyCount(count);
+    if (changed) setKeyVersion(v => v + 1);  // refresh the scores in the test list
+  };
 
   function openAttempt(id) {
     setAttemptId(id);
@@ -191,6 +204,8 @@ function App() {
     setResult(record.result);
     setEmptyRun(null);
     setAttemptCount(0);
+    setUnfinished(false);
+    setKeyCount(0);
     setIdx(0);
     setLastPage(record.result?.last_page ?? '');
     setView(record.result ? 'questions' : 'pages');
@@ -265,8 +280,8 @@ function App() {
 
   async function extractQuestions(e) {
     e.preventDefault();
-    if ((attemptCount > 0 || result?.questions.some(q => q.edited)) &&
-        !window.confirm('Extracting again clears your review marks, brings back removed questions and deletes tests taken on this paper. Continue?')) return;
+    if ((attemptCount > 0 || keyCount > 0 || result?.questions.some(q => q.edited)) &&
+        !window.confirm('Extracting again clears your review marks, brings back removed questions and deletes the answer key and tests for this paper. Continue?')) return;
     setError('');
     setEmptyRun(null);
     setExtracting(true);
@@ -276,6 +291,8 @@ function App() {
       if (found.count) {
         setResult(found);
         setAttemptCount(0);
+        setUnfinished(false);
+        setKeyCount(0);
         setRun(n => n + 1);
         setView('questions');
       } else {
@@ -353,8 +370,10 @@ function App() {
         No questions found, so nothing was changed. For now only papers numbered "1)" with options "(1)" to "(4)" are supported.
       </p>}
 
-      {result && !extracting && <TestPanel key={run} paperId={paper.paper_id} questions={result.questions}
-        onOpen={openAttempt} onAttempts={setAttemptCount}/>}
+      {result && !extracting && <TestPanel key={'test' + run} paperId={paper.paper_id} questions={result.questions}
+        keyVersion={keyVersion} onOpen={openAttempt} onAttempts={onAttempts}/>}
+      {result && !extracting && <KeyPanel key={'key' + run} paperId={paper.paper_id} questions={result.questions}
+        unfinished={unfinished} onSaved={onKey}/>}
 
       {result && <h3>Check the questions</h3>}
       {result && <div className="tabs">

@@ -90,3 +90,17 @@
 .dialog .nav>*{flex:1;padding:11px}
 @media(min-width:900px){.testBody{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:15px;align-items:start}.testBody .palette{position:sticky;top:76px;max-height:calc(100vh - 90px);overflow:auto}}
 @media(max-width:700px){.testBar{gap:6px;padding:8px 0}.testBar>div{min-width:100%}.testBar .btn{width:auto;flex:1}.testBar .plain{flex:1}.time{font-size:16px}}
+
+/* Answer key and scores */
+.keyToggle{width:100%;padding:12px;text-align:left}
+.testPanel textarea{width:100%;padding:10px;border:1px solid #dce2ec;border-radius:8px;font:16px ui-monospace,monospace;margin-bottom:10px}
+.testPanel .answers{margin-bottom:0}
+.testPanel h3+.numbers{margin-bottom:6px}
+.testPanel .error{margin:10px 0}
+.testPanel .nav{margin-bottom:10px}
+.testPanel>.choice{margin-bottom:12px}
+.score{font:800 40px/1.2 Manrope,sans-serif;margin:12px 0 0}
+.score small{display:inline;font-size:15px;font-weight:500}
+.numbers.choices button.right{background:#23845c;border-color:#23845c;color:white}
+.numbers.choices button.wrong{background:#c0392b;border-color:#c0392b;color:white}
+.numbers.choices button.right small,.numbers.choices button.wrong small{color:white}
