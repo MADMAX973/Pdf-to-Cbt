@@ -16,7 +16,6 @@
 .summary small{display:block;color:#707b8e;line-height:1.5}
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
 .chips span{background:#edf2ff;border-radius:20px;padding:5px 11px;font-size:12px}
-.check{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px}
 .viewerHead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .viewerHead small{color:#8490a2;flex:1}
 .plain{padding:7px 12px}
@@ -33,3 +32,19 @@
 .numbers button.flag{background:#fff3d6;border-color:#e0b04a}
 .numbers button.active{background:#1d376d;border-color:#1d376d;color:white}
 @media(max-width:700px){aside{max-height:230px;overflow:auto}}
+
+/* Saved papers and review */
+.saved{margin-top:24px}
+.saved h3{font-size:15px}
+.savedRow{display:flex;gap:10px;align-items:center;background:white;border:1px solid #e1e6ef;border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.savedOpen{flex:1;min-width:0;text-align:left;background:none;border:0;padding:4px;cursor:pointer;color:#172033;font:inherit;overflow-wrap:anywhere}
+.savedOpen b,.savedOpen small{display:block}
+.savedOpen small{color:#8490a2;font-size:12px;margin-top:4px}
+.back{margin-top:24px}
+.back+.paperHead{margin-top:15px}
+.filters{flex-wrap:wrap;margin:12px 0 0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.actions .plain{padding:10px 14px}
+.plain.danger{color:#a52d2d;border-color:#efcaca}
+.plain:disabled{opacity:.5;cursor:default}
+.viewer .error{margin-top:10px}

@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import './style.css';
@@ -27,10 +27,18 @@ async function api(url, options, fallback) {
 
 const subjectName = q => q.subject === 'Unknown' ? 'No subject' : q.subject;
 
-function Questions({result}) {
+const FILTERS = [
+  ['all', 'All', q => !q.removed],
+  ['review', 'To review', q => !q.removed && q.needs_review],
+  ['removed', 'Removed', q => q.removed],
+];
+
+function Questions({paperId, result, onChange}) {
   const [index, setIndex] = useState(0);
-  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [filter, setFilter] = useState('all');
   const [zoom, setZoom] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const viewer = useRef(null);
 
   // The number list is below the question, so bring the question back into view.
@@ -39,10 +47,27 @@ function Questions({result}) {
     viewer.current.scrollIntoView({block: 'start'});
   }
 
+  async function change(question, values) {
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await api(`/api/papers/${paperId}/questions/${question.id}`, {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(values),
+      }, 'Could not save the change');
+      onChange(saved);
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const all = result.questions;
-  const flagged = all.filter(q => q.needs_review).length;
-  const shown = onlyFlagged ? all.filter(q => q.needs_review) : all;
-  const position = Math.min(index, shown.length - 1);
+  const kept = all.filter(q => !q.removed);
+  const shown = all.filter(FILTERS.find(f => f[0] === filter)[2]);
+  const position = Math.max(0, Math.min(index, shown.length - 1));
   const question = shown[position];
 
   const groups = [];
@@ -52,51 +77,64 @@ function Questions({result}) {
     groups.at(-1).items.push({q, i});
   });
   const totals = {};
-  all.forEach(q => totals[subjectName(q)] = (totals[subjectName(q)] || 0) + 1);
+  kept.forEach(q => totals[subjectName(q)] = (totals[subjectName(q)] || 0) + 1);
 
   return <>
     <div className="summary">
-      <b>{result.count} questions found</b>
+      <b>{kept.length} questions</b>
       <div className="chips">
         {Object.entries(totals).map(([name, n]) => <span key={name}>{name}: {n}</span>)}
-        <span>Need review: {flagged}</span>
       </div>
-      <small>Check that these counts match your paper. "Need review: 0" does not guarantee every question is correct.</small>
-      {flagged > 0 && <label className="check">
-        <input type="checkbox" checked={onlyFlagged}
-          onChange={e => { setOnlyFlagged(e.target.checked); setIndex(0); }}/>
-        Show only questions needing review
-      </label>}
+      <small>Saved automatically. Check that the counts match your paper. An empty review list does not guarantee every question is correct.</small>
+      <div className="tabs filters">
+        {FILTERS.map(([key, label, test]) =>
+          <button key={key} className={filter === key ? 'active' : ''}
+            onClick={() => { setFilter(key); setIndex(0); }}>{label} ({all.filter(test).length})</button>)}
+      </div>
     </div>
 
     <div className="viewer" ref={viewer}>
-      <div className="viewerHead">
-        <b>{subjectName(question)} · Q{question.printed_number}</b>
-        <small>{position + 1} of {shown.length} · PDF page {question.segments.map(s => s.page).join(', ')}</small>
-        <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? 'Fit width' : 'Zoom in'}</button>
-      </div>
-      {question.needs_review && <div className="warning">
-        <AlertCircle size={16}/> Check this one: {question.problems.join('; ')}
-      </div>}
-      <div className="crops">
-        <div className={zoom ? 'stack zoomed' : 'stack'}>
-          {question.image_urls.map((url, i) =>
-            <img key={url} src={API + url} alt={`Question ${question.printed_number}, part ${i + 1}`}/>)}
+      {!question && <p>No questions in this list.</p>}
+      {question && <>
+        <div className="viewerHead">
+          <b>{subjectName(question)} · Q{question.printed_number}</b>
+          <small>{position + 1} of {shown.length} · PDF page {question.segments.map(s => s.page).join(', ')}</small>
+          <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? 'Fit width' : 'Zoom in'}</button>
         </div>
-      </div>
-      <details>
-        <summary>Extracted text (may miss equations; trust the image)</summary>
-        <p>{question.text || '(no text)'}</p>
-        {question.options.map(o =>
-          <p key={o.label}>({o.label}) {o.text || (o.has_picture ? '[picture]' : '(no text)')}</p>)}
-      </details>
-      <div className="nav">
-        <button className="btn" disabled={position === 0} onClick={() => setIndex(position - 1)}>Previous</button>
-        <button className="btn" disabled={position === shown.length - 1} onClick={() => setIndex(position + 1)}>Next</button>
-      </div>
+        {question.needs_review && <div className="warning">
+          <AlertCircle size={16}/> To review: {question.problems.join('; ') || 'marked by you'}
+        </div>}
+        <div className="crops">
+          <div className={zoom ? 'stack zoomed' : 'stack'}>
+            {question.image_urls.map((url, i) =>
+              <img key={url} src={API + url} alt={`Question ${question.printed_number}, part ${i + 1}`}/>)}
+          </div>
+        </div>
+        <div className="actions">
+          {question.removed
+            ? <button className="plain" disabled={saving} onClick={() => change(question, {removed: false})}>Restore question</button>
+            : <>
+              <button className="plain" disabled={saving} onClick={() => change(question, {needs_review: !question.needs_review})}>
+                {question.needs_review ? 'Looks fine, clear mark' : 'Mark for review'}
+              </button>
+              <button className="plain danger" disabled={saving} onClick={() => change(question, {removed: true})}>Remove</button>
+            </>}
+        </div>
+        {error && <div className="error"><AlertCircle size={17}/>{error}</div>}
+        <details>
+          <summary>Extracted text (may miss equations; trust the image)</summary>
+          <p>{question.text || '(no text)'}</p>
+          {question.options.map(o =>
+            <p key={o.label}>({o.label}) {o.text || (o.has_picture ? '[picture]' : '(no text)')}</p>)}
+        </details>
+        <div className="nav">
+          <button className="btn" disabled={position === 0} onClick={() => setIndex(position - 1)}>Previous</button>
+          <button className="btn" disabled={position === shown.length - 1} onClick={() => setIndex(position + 1)}>Next</button>
+        </div>
+      </>}
     </div>
 
-    <div className="palette">
+    {shown.length > 0 && <div className="palette">
       {groups.map(group => <div key={group.items[0].q.id}>
         <h3>{group.name}</h3>
         <div className="numbers">
@@ -106,8 +144,30 @@ function Questions({result}) {
               onClick={() => open(i)}>{q.printed_number}</button>)}
         </div>
       </div>)}
-    </div>
+    </div>}
   </>;
+}
+
+function SavedPapers({papers, onOpen, onDelete}) {
+  return <section className="saved">
+    <h3>Saved papers</h3>
+    {papers.map(p => <div className="savedRow" key={p.paper_id}>
+      <button className="savedOpen" onClick={() => onOpen(p.paper_id)}>
+        <b>{p.filename}</b>
+        <small>
+          {new Date(p.uploaded_at * 1000).toLocaleString()} · {p.question_count === null
+            ? 'not extracted yet'
+            : `${p.question_count} questions` + (p.review_count ? `, ${p.review_count} to review` : '')}
+        </small>
+      </button>
+      <button className="plain danger" onClick={() => onDelete(p)}>Delete</button>
+    </div>)}
+  </section>;
+}
+
+// The open paper is kept in the address (#id) so a refresh returns to it.
+function remember(paperId) {
+  history.replaceState(null, '', paperId ? '#' + paperId : location.pathname + location.search);
 }
 
 function App() {
@@ -120,22 +180,76 @@ function App() {
   const [result, setResult] = useState(null);
   const [view, setView] = useState('pages');
   const [run, setRun] = useState(0);
+  const [saved, setSaved] = useState([]);
+  const [emptyRun, setEmptyRun] = useState(null);
+
+  function show(record) {
+    setPaper(record);
+    setResult(record.result);
+    setEmptyRun(null);
+    setIdx(0);
+    setLastPage(record.result?.last_page ?? '');
+    setView(record.result ? 'questions' : 'pages');
+    setRun(n => n + 1);
+    remember(record.paper_id);
+  }
+
+  function close() {
+    setPaper(null);
+    setResult(null);
+    setError('');
+    remember(null);
+  }
+
+  async function openPaper(paperId) {
+    setError('');
+    try {
+      show(await api('/api/papers/' + paperId, undefined, 'Could not open the paper'));
+    } catch (x) {
+      remember(null);
+      setError(x.message);
+    }
+  }
+
+  async function loadList() {
+    try {
+      setSaved(await api('/api/papers', undefined, 'Could not load saved papers'));
+    } catch (x) {
+      setError(x.message);
+    }
+  }
+
+  async function deletePaper(p) {
+    if (!window.confirm(`Delete "${p.filename}" and its saved questions? This cannot be undone.`)) return;
+    setError('');
+    try {
+      await api('/api/papers/' + p.paper_id, {method: 'DELETE'}, 'Could not delete the paper');
+    } catch (x) {
+      setError(x.message);
+    }
+    loadList();
+  }
+
+  useEffect(() => {
+    const id = location.hash.slice(1);
+    if (id) openPaper(id);
+  }, []);
+
+  useEffect(() => {
+    if (!paper) loadList();
+  }, [paper]);
 
   async function upload(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     setError('');
-    setPaper(null);
-    setResult(null);
-    setLastPage('');
-    setView('pages');
+    close();
     setBusy(true);
     const data = new FormData();
     data.append('file', file);
     try {
       const uploaded = await api('/api/papers', {method: 'POST', body: data}, 'Upload failed');
-      setIdx(0);
-      setPaper(uploaded);
+      show(uploaded);
     } catch (x) {
       setError(x.message);
     } finally {
@@ -146,16 +260,21 @@ function App() {
 
   async function extractQuestions(e) {
     e.preventDefault();
+    if (result?.questions.some(q => q.edited) &&
+        !window.confirm('Extracting again clears your review marks and brings back removed questions. Continue?')) return;
     setError('');
-    setResult(null);
-    setView('pages');
+    setEmptyRun(null);
     setExtracting(true);
     const query = lastPage ? '?last_page=' + encodeURIComponent(lastPage) : '';
     try {
       const found = await api(`/api/papers/${paper.paper_id}/extract${query}`, {method: 'POST'}, 'Extraction failed');
-      setResult(found);
-      setRun(n => n + 1);
-      if (found.count) setView('questions');
+      if (found.count) {
+        setResult(found);
+        setRun(n => n + 1);
+        setView('questions');
+      } else {
+        setEmptyRun(found);
+      }
     } catch (x) {
       setError(x.message);
     } finally {
@@ -164,6 +283,9 @@ function App() {
   }
 
   const page = paper?.pages[idx];
+  const scanned = (emptyRun || result)?.scanned_pages || [];
+  const update = question => setResult(current =>
+    ({...current, questions: current.questions.map(q => q.id === question.id ? question : q)}));
 
   return <main className="shell">
     <header>
@@ -189,13 +311,16 @@ function App() {
       </label>
     </section>
 
+    {!paper && !busy && saved.length > 0 && <SavedPapers papers={saved} onOpen={openPaper} onDelete={deletePaper}/>}
+
     {error && !paper && <div className="error"><AlertCircle size={17}/>{error}</div>}
     {busy && <p className="notice">Rendering PDF pages…</p>}
 
     {paper && <>
+      <button className="plain back" onClick={close} disabled={extracting}>← All papers</button>
       <div className="paperHead">
         <div>
-          <p className="eyebrow">UPLOADED PAPER</p>
+          <p className="eyebrow">PAPER</p>
           <h2><FileText size={19}/> {paper.filename}</h2>
           <small>{paper.page_count} pages · ID {paper.paper_id}</small>
         </div>
@@ -211,18 +336,20 @@ function App() {
       </form>
       {extracting && <p className="notice">Finding questions and saving their images. This can take a minute.</p>}
       {error && <div className="error"><AlertCircle size={17}/>{error}</div>}
-      {result && result.scanned_pages.length > 0 && <p className="notice">
-        Pages with no text were skipped (scanned pages are not supported yet): {result.scanned_pages.join(', ')}
+      {scanned.length > 0 && <p className="notice">
+        Pages with no text were skipped (scanned pages are not supported yet): {scanned.join(', ')}
       </p>}
-      {result && !result.count && <p className="notice">
-        No questions found. For now only papers numbered "1)" with options "(1)" to "(4)" are supported.
+      {emptyRun && <p className="notice">
+        No questions found, so nothing was changed. For now only papers numbered "1)" with options "(1)" to "(4)" are supported.
       </p>}
 
-      {result && result.count > 0 && <div className="tabs">
+      {result && <div className="tabs">
         <button className={view === 'questions' ? 'active' : ''} onClick={() => setView('questions')}>Questions</button>
         <button className={view === 'pages' ? 'active' : ''} onClick={() => setView('pages')}>PDF pages</button>
       </div>}
-      {result && result.count > 0 && <div hidden={view !== 'questions'}><Questions key={run} result={result}/></div>}
+      {result && <div hidden={view !== 'questions'}>
+        <Questions key={run} paperId={paper.paper_id} result={result} onChange={update}/>
+      </div>}
 
       {view === 'pages' && <div className="workspace">
         <aside>
@@ -239,7 +366,7 @@ function App() {
       </div>}
     </>}
 
-    {!paper && !busy && <div className="steps">
+    {!paper && !busy && !saved.length && <div className="steps">
       <div><b>01</b><strong>Upload PDF</strong><small>Import a NEET paper</small></div>
       <div><b>02</b><strong>Verify questions</strong><small>Extract and correct</small></div>
       <div><b>03</b><strong>Take CBT</strong><small>Practice or exam mode</small></div>
