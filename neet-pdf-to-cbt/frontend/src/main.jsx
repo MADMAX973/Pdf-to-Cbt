@@ -1,31 +1,16 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
+import {API, api, subjectName} from './api.js';
+import {Attempt, TestPanel} from './test.jsx';
 import './style.css';
 
-// Empty: requests go through the Vite proxy (see vite.config.js).
-const API = '';
 
 function pageHint(page) {
   const labels = page.detected_question_numbers.length;
   if (labels) return `${labels} possible labels`;
   return page.text_available ? 'Text found' : 'Scanned/image page';
 }
-
-async function api(url, options, fallback) {
-  const response = await fetch(API + url, options);
-  const body = await response.text();
-  let result;
-  try {
-    result = JSON.parse(body);
-  } catch {
-    throw Error(`The backend did not answer properly (HTTP ${response.status}). Is it running?`);
-  }
-  if (!response.ok) throw Error(typeof result.detail === 'string' ? result.detail : fallback);
-  return result;
-}
-
-const subjectName = q => q.subject === 'Unknown' ? 'No subject' : q.subject;
 
 const FILTERS = [
   ['all', 'All', q => !q.removed],
@@ -165,7 +150,8 @@ function SavedPapers({papers, onOpen, onDelete}) {
   </section>;
 }
 
-// The open paper is kept in the address (#id) so a refresh returns to it.
+// The open paper (#id) or test (#test-id) is kept in the address, so a refresh
+// returns to it.
 function remember(paperId) {
   history.replaceState(null, '', paperId ? '#' + paperId : location.pathname + location.search);
 }
@@ -182,11 +168,29 @@ function App() {
   const [run, setRun] = useState(0);
   const [saved, setSaved] = useState([]);
   const [emptyRun, setEmptyRun] = useState(null);
+  const [attemptId, setAttemptId] = useState(null);
+  const [attemptCount, setAttemptCount] = useState(0);
+
+  function openAttempt(id) {
+    setAttemptId(id);
+    remember('test-' + id);
+    window.scrollTo(0, 0);
+  }
+
+  function leaveAttempt(paperId) {
+    setAttemptId(null);
+    setPaper(null);
+    setResult(null);
+    setError('');
+    remember(paperId);
+    if (paperId) openPaper(paperId);
+  }
 
   function show(record) {
     setPaper(record);
     setResult(record.result);
     setEmptyRun(null);
+    setAttemptCount(0);
     setIdx(0);
     setLastPage(record.result?.last_page ?? '');
     setView(record.result ? 'questions' : 'pages');
@@ -220,7 +224,7 @@ function App() {
   }
 
   async function deletePaper(p) {
-    if (!window.confirm(`Delete "${p.filename}" and its saved questions? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete "${p.filename}", its saved questions and tests? This cannot be undone.`)) return;
     setError('');
     try {
       await api('/api/papers/' + p.paper_id, {method: 'DELETE'}, 'Could not delete the paper');
@@ -232,7 +236,8 @@ function App() {
 
   useEffect(() => {
     const id = location.hash.slice(1);
-    if (id) openPaper(id);
+    if (id.startsWith('test-')) setAttemptId(id.slice(5));
+    else if (id) openPaper(id);
   }, []);
 
   useEffect(() => {
@@ -260,8 +265,8 @@ function App() {
 
   async function extractQuestions(e) {
     e.preventDefault();
-    if (result?.questions.some(q => q.edited) &&
-        !window.confirm('Extracting again clears your review marks and brings back removed questions. Continue?')) return;
+    if ((attemptCount > 0 || result?.questions.some(q => q.edited)) &&
+        !window.confirm('Extracting again clears your review marks, brings back removed questions and deletes tests taken on this paper. Continue?')) return;
     setError('');
     setEmptyRun(null);
     setExtracting(true);
@@ -270,6 +275,7 @@ function App() {
       const found = await api(`/api/papers/${paper.paper_id}/extract${query}`, {method: 'POST'}, 'Extraction failed');
       if (found.count) {
         setResult(found);
+        setAttemptCount(0);
         setRun(n => n + 1);
         setView('questions');
       } else {
@@ -287,6 +293,10 @@ function App() {
   const update = question => setResult(current =>
     ({...current, questions: current.questions.map(q => q.id === question.id ? question : q)}));
 
+  if (attemptId) return <main className="shell">
+    <Attempt attemptId={attemptId} onExit={leaveAttempt}/>
+  </main>;
+
   return <main className="shell">
     <header>
       <div className="brand">
@@ -299,7 +309,7 @@ function App() {
     <section className="hero">
       <p className="eyebrow">YOUR QUESTION BANK WORKSPACE</p>
       <h1>Turn NEET PDFs into<br/><span>practice tests.</span></h1>
-      <p>Upload a paper, extract its questions and check them. Tests are being built next.</p>
+      <p>Upload a paper, check its questions, then practise or take a timed exam.</p>
     </section>
 
     <section className="upload">
@@ -343,6 +353,10 @@ function App() {
         No questions found, so nothing was changed. For now only papers numbered "1)" with options "(1)" to "(4)" are supported.
       </p>}
 
+      {result && !extracting && <TestPanel key={run} paperId={paper.paper_id} questions={result.questions}
+        onOpen={openAttempt} onAttempts={setAttemptCount}/>}
+
+      {result && <h3>Check the questions</h3>}
       {result && <div className="tabs">
         <button className={view === 'questions' ? 'active' : ''} onClick={() => setView('questions')}>Questions</button>
         <button className={view === 'pages' ? 'active' : ''} onClick={() => setView('pages')}>PDF pages</button>

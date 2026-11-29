@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .attempts import add_attempt_routes
 from .extractor import extract
 
 BASE = Path(__file__).resolve().parents[1]
@@ -26,7 +27,7 @@ PAPER_ID = re.compile(r"[0-9a-f]{12}")
 # A line starting like "12." or "12)". Only a rough hint, not question extraction.
 QUESTION_LABEL = re.compile(r"(?m)^\s*(\d{1,3})[.)]\s+")
 
-app = FastAPI(title="PDF to CBT API", version="0.5.0")
+app = FastAPI(title="PDF to CBT API", version="0.6.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -141,6 +142,7 @@ def delete_paper(paper_id: str):
         for image in RENDERS.glob(f"{paper_id}-page-*.png"):
             image.unlink(missing_ok=True)
         shutil.rmtree(RENDERS / f"{paper_id}-questions", ignore_errors=True)
+        delete_attempts(paper_id)
     return {"deleted": paper_id}
 
 
@@ -182,6 +184,7 @@ def extract_questions(paper_id: str, last_page: int | None = None):
                 temporary.rename(RENDERS / folder)
                 record["result"] = result
                 save_record(record)
+                delete_attempts(paper_id)  # old tests refer to the old questions
         return result
     finally:
         shutil.rmtree(temporary, ignore_errors=True)
@@ -206,3 +209,6 @@ def change_question(paper_id: str, question_id: int, change: QuestionChange):
                 save_record(record)
                 return question
     raise HTTPException(404, "Question not found.")
+
+
+delete_attempts = add_attempt_routes(app, DATA, load_record)
