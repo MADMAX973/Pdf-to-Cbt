@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1d376d">
+<title>PDF to CBT (offline trial)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:800px;padding:12px;background:#f4f6fa;color:#172033;font-family:system-ui,sans-serif;line-height:1.5}
+h1{font-size:20px;margin:6px 0}
+section{background:white;border:1px solid #e1e6ef;border-radius:12px;padding:12px;margin:12px 0}
+button,.pick{border:1px solid #cdd5e3;background:white;color:#172033;border-radius:9px;padding:11px 14px;font:600 14px system-ui,sans-serif;cursor:pointer}
+.pick{display:block;text-align:center;background:#1d376d;color:white}
+.pick input{display:none}
+button:disabled{opacity:.45}
+#offline{font-size:13px;color:#707b8e}
+#error{color:#a52d2d}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row b{flex:1}
+.nav button{flex:1}
+#crops{overflow:auto;border:1px solid #e1e6ef;border-radius:8px;margin:10px 0;background:white}
+#stack img{display:block;width:100%;height:auto}
+#stack.zoomed{width:180%}
+#numbers h3{font-size:14px;margin:10px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:6px}
+.grid button{padding:0;height:40px}
+.grid button.flag{background:#fff3d6;border-color:#e0b04a}
+.grid button.here{background:#1d376d;color:white}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>PDF to CBT: offline trial</h1>
+<div id="offline">Preparing offline use…</div>
+<section>
+  <label class="pick">Choose a question paper (PDF)<input id="file" type="file" accept="application/pdf,.pdf"></label>
+  <p id="status">Your PDF stays on this device. It is not uploaded anywhere.</p>
+  <p id="error" role="alert"></p>
+</section>
+<section id="summary" hidden></section>
+<section id="viewer" hidden>
+  <div class="row"><b id="title"></b><button id="zoom">Zoom in</button></div>
+  <div id="note"></div>
+  <div id="crops"><div id="stack"></div></div>
+  <div class="row nav"><button id="previous">Previous</button><button id="next">Next</button></div>
+</section>
+<section id="numbers" hidden></section>
+<script type="module" src="app.js"></script>
+</body>
+</html>
