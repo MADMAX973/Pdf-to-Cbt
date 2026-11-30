@@ -19,8 +19,23 @@ export function bySubject(questions) {
   return groups;
 }
 
+// Remembered on this device; works without storage too.
+function savedZoom() {
+  try {
+    return localStorage.getItem('zoom') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function QuestionImage({question}) {
-  const [zoom, setZoom] = useState(false);
+  const [zoom, setZoomState] = useState(savedZoom);
+  function setZoom(on) {
+    setZoomState(on);
+    try {
+      localStorage.setItem('zoom', on ? '1' : '0');
+    } catch { /* not essential */ }
+  }
   return <>
     <div className="viewerHead">
       <b>{subjectName(question)} · Q{question.printed_number}</b>

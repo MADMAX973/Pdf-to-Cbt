@@ -13,6 +13,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from .trim import trim_question
+
 QUESTION = re.compile(r"^(\d{1,3})\)")
 OPTION = re.compile(r"^\(([1-4])\)")
 SUBJECTS = {"PHYSICS", "CHEMISTRY", "BIOLOGY", "BOTANY", "ZOOLOGY"}
@@ -250,6 +252,7 @@ def extract(pdf_path, out_dir, last_page=None):
                     clip=pymupdf.Rect(segment["box"]), alpha=False)
                 pix.save(out_dir / name)
                 q["images"].append(name)
+            trim_question([out_dir / name for name in q["images"]])
     (out_dir / "questions.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return result

@@ -104,3 +104,7 @@
 .numbers.choices button.right{background:#23845c;border-color:#23845c;color:white}
 .numbers.choices button.wrong{background:#c0392b;border-color:#c0392b;color:white}
 .numbers.choices button.right small,.numbers.choices button.wrong small{color:white}
+
+/* Give question images more of a phone screen */
+@media(max-width:700px){.shell{padding-left:10px;padding-right:10px}.viewer,.testPanel{padding-left:8px;padding-right:8px}}
+.stack.zoomed{width:180%}
