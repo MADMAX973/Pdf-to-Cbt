@@ -1,15 +1,15 @@
 // Saves the app's own files so it opens without internet. PDFs are never cached.
 // The name changes whenever a file changes, which replaces the old copy.
-const CACHE = 'pdf-cbt-trial-1';
+const CACHE = 'pdf-cbt-2984b39c2d';
 const FILES = [
  "./",
+ "app.css",
  "app.js",
- "extractor.js",
  "icon-192.png",
  "icon-512.png",
  "index.html",
  "manifest.webmanifest",
- "reader.js",
+ "setup.js",
  "vendor/pdf.min.mjs",
  "vendor/pdf.worker.min.mjs",
  "vendor/standard_fonts/FoxitDingbats.pfb",
@@ -47,6 +47,7 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
-  event.respondWith(caches.match(event.request, {ignoreSearch: true})
+  event.respondWith(caches.open(CACHE)
+    .then(cache => cache.match(event.request, {ignoreSearch: true}))
     .then(saved => saved || fetch(event.request)));
 });

@@ -1,14 +1,16 @@
-// Reads a PDF with PDF.js: words, pictures and line drawings, then cuts out an
-// image of each question. Everything happens on this device.
+// Reads PDFs with PDF.js on this device: page previews, words, pictures and
+// the question images.
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {buildQuestions, groupLines, readKey} from './extractor.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
-const ZOOM = 2;
-const MARGIN = 12;     // blank pixels kept right of the last mark
+const ZOOM = 2;         // question images
+const PREVIEW = 1.5;    // whole-page previews
+const MARGIN = 12;      // blank pixels kept right of the last mark
 const MIN_WIDTH = 640;
 const INK = 250;
+const LABEL = /^\s*(\d{1,3})[.)](\s|$)/;
 const OPS = pdfjs.OPS;
 
 const multiply = (m, n) => [
@@ -66,8 +68,6 @@ function graphicsFrom(list, viewport) {
   const save = () => stack.push([matrix, fill]);
   const restore = () => { if (stack.length) [matrix, fill] = stack.pop(); };
   const images = [OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject];
-  const unpainted = [OPS.endPath];
-  const filledOnly = [OPS.fill, OPS.eoFill];
 
   for (let i = 0; i < list.fnArray.length; i++) {
     const fn = list.fnArray[i], args = list.argsArray[i];
@@ -80,8 +80,8 @@ function graphicsFrom(list, viewport) {
     else if (images.includes(fn)) pictures.push(boxOf(matrix, 0, 0, 1, 1));
     else if (fn === OPS.constructPath) {
       const [paint, , minMax] = args;
-      if (!minMax || unpainted.includes(paint)) continue;
-      if (filledOnly.includes(paint) && fill === '#ffffff') continue;
+      if (!minMax || paint === OPS.endPath) continue;
+      if ((paint === OPS.fill || paint === OPS.eoFill) && fill === '#ffffff') continue;
       drawings.push(boxOf(matrix, minMax[0], minMax[1], minMax[2], minMax[3]));
     }
   }
@@ -101,8 +101,8 @@ function inkRight(canvas) {
   return 0;
 }
 
-const toBlob = canvas => new Promise((resolve, reject) =>
-  canvas.toBlob(b => b ? resolve(b) : reject(Error('Could not save an image (low memory?)')), 'image/png'));
+const toBlob = (canvas, type, quality) => new Promise((resolve, reject) =>
+  canvas.toBlob(b => b ? resolve(b) : reject(Error('Could not save an image (low memory?)')), type, quality));
 
 function newCanvas(width, height) {
   const canvas = document.createElement('canvas');
@@ -111,17 +111,65 @@ function newCanvas(width, height) {
   return canvas;
 }
 
-export async function readPaper(file, progress) {
+async function withDocument(file, work) {
   const task = pdfjs.getDocument({
     data: await file.arrayBuffer(),
     wasmUrl: new URL('./vendor/wasm/', import.meta.url).href,
     standardFontDataUrl: new URL('./vendor/standard_fonts/', import.meta.url).href,
   });
-  const doc = await task.promise;
   try {
+    return await work(await task.promise);
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function renderPage(page, scale, sheet) {
+  const viewport = page.getViewport({scale});
+  sheet.width = Math.ceil(viewport.width);
+  sheet.height = Math.ceil(viewport.height);
+  await page.render({canvas: sheet, viewport, background: '#ffffff'}).promise;
+}
+
+// Used on upload: one preview image per page.
+export function previewPages(file, save) {
+  return withDocument(file, async doc => {
+    const pages = [], sheet = newCanvas(1, 1);
+    for (let number = 1; number <= doc.numPages; number++) {
+      const page = await doc.getPage(number);
+      await renderPage(page, PREVIEW, sheet);
+      await save(number, await toBlob(sheet, 'image/jpeg', 0.85));
+      const words = wordsFrom(await page.getTextContent(), page.getViewport({scale: 1}));
+      pages.push({
+        page_number: number,
+        text_available: words.length > 0,
+        detected_question_numbers: groupLines(words).map(l => l.text.match(LABEL))
+          .filter(Boolean).map(m => Number(m[1])),
+      });
+      page.cleanup();
+    }
+    sheet.width = sheet.height = 0;
+    return pages;
+  });
+}
+
+export function findAnswerTable(file) {
+  return withDocument(file, async doc => {
     const pages = [];
     for (let number = 1; number <= doc.numPages; number++) {
-      progress(`Reading page ${number} of ${doc.numPages}`);
+      const page = await doc.getPage(number);
+      pages.push({words: wordsFrom(await page.getTextContent(), page.getViewport({scale: 1}))});
+      page.cleanup();
+    }
+    return readKey(pages);
+  });
+}
+
+// Finds the questions and calls save(question, blobs) for each one.
+export function extractPaper(file, lastPage, save) {
+  return withDocument(file, async doc => {
+    const pages = [];
+    for (let number = 1; number <= Math.min(lastPage || doc.numPages, doc.numPages); number++) {
       const page = await doc.getPage(number);
       const viewport = page.getViewport({scale: 1});
       pages.push({
@@ -133,51 +181,45 @@ export async function readPaper(file, progress) {
       page.cleanup();
     }
     const result = buildQuestions(pages);
-    result.answers = readKey(pages);
-    result.pageCount = doc.numPages;
 
     // Render one page at a time to keep memory low on a phone.
-    const parts = new Map();   // page number -> [{question, part}]
+    const parts = new Map();     // page number -> [{q, part}]
+    const canvases = new Map();  // question -> its cut-out parts
     for (const q of result.questions) {
-      q.canvases = [];
+      canvases.set(q, []);
       q.segments.forEach((segment, part) => {
         if (!parts.has(segment.page)) parts.set(segment.page, []);
         parts.get(segment.page).push({q, part});
       });
     }
-    let done = 0;
     const sheet = newCanvas(1, 1);
     for (const number of [...parts.keys()].sort((a, b) => a - b)) {
-      progress(`Making images: ${done} of ${result.questions.length} questions`);
       const page = await doc.getPage(number);
-      const viewport = page.getViewport({scale: ZOOM});
-      sheet.width = Math.ceil(viewport.width);
-      sheet.height = Math.ceil(viewport.height);
-      await page.render({canvas: sheet, viewport, background: '#ffffff'}).promise;
+      await renderPage(page, ZOOM, sheet);
       for (const {q, part} of parts.get(number)) {
         const [x0, y0, x1, y1] = q.segments[part].box.map(v => v * ZOOM);
         const crop = newCanvas(Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0)));
         crop.getContext('2d', {willReadFrequently: true}).drawImage(sheet, -Math.round(x0), -Math.round(y0));
-        q.canvases[part] = crop;
+        const mine = canvases.get(q);
+        mine[part] = crop;
         // Once all parts exist, trim them to one shared width and compress.
-        if (q.canvases.filter(Boolean).length === q.segments.length) {
-          const wanted = Math.max(MIN_WIDTH, Math.max(...q.canvases.map(inkRight)) + MARGIN);
-          q.images = [];
-          for (const canvas of q.canvases) {
+        if (mine.filter(Boolean).length === q.segments.length) {
+          const wanted = Math.max(MIN_WIDTH, Math.max(...mine.map(inkRight)) + MARGIN);
+          const blobs = [];
+          for (const canvas of mine) {
             const trimmed = newCanvas(Math.min(wanted, canvas.width), canvas.height);
             trimmed.getContext('2d').drawImage(canvas, 0, 0);
-            q.images.push(await toBlob(trimmed));
+            blobs.push(await toBlob(trimmed, 'image/png'));
             canvas.width = canvas.height = 0;
             trimmed.width = trimmed.height = 0;
           }
-          delete q.canvases;
-          done++;
+          await save(q, blobs);
+          canvases.delete(q);
         }
       }
       page.cleanup();
     }
+    sheet.width = sheet.height = 0;
     return result;
-  } finally {
-    await task.destroy();
-  }
+  });
 }

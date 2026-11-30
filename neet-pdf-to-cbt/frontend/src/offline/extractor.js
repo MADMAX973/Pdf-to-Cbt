@@ -1,5 +1,5 @@
-// Finds questions in a question paper. A port of backend/app/extractor.py and
-// answerkey.py; keep the rules in step with them.
+// Finds questions in a question paper. A port of backend/app/extractor.py and the
+// table reader in answerkey.py; keep the rules in step with them.
 // A box is [x0, top, x1, bottom] in PDF points from the top left of the page.
 
 const QUESTION = /^(\d{1,3})\)/;
@@ -188,22 +188,37 @@ export function buildQuestions(pages) {
     for (const [where, name] of subjectAt) if (!before(top(mark), where)) subject = name;
 
     return {id: n + 1, printedNumber: mark.number, subject, text, options,
-      hasPicture: inside.some(i => i.kind === 'picture'), segments, problems};
+      hasPicture: inside.some(i => i.kind === 'picture'), segments, problems, duplicateOf: null};
   });
+
+  // Flag, never delete. Picture questions are skipped: same words, different figures.
+  const seen = new Map();
+  for (const q of questions) {
+    if (q.hasPicture) continue;
+    const key = (q.text + q.options.map(o => o.text).join('')).replace(/[^\p{L}\p{N}_]+/gu, '').toLowerCase();
+    if (seen.has(key)) {
+      q.duplicateOf = seen.get(key);
+      q.problems.push(`looks the same as question ${seen.get(key)}`);
+    } else if (key) {
+      seen.set(key, q.id);
+    }
+  }
 
   return {questions, scanned};
 }
 
-// Number of usable answers in a printed "Q." / "A." table, matched by position.
+// Entries of a printed "Q." / "A." table, each answer matched by its position.
 export function readKey(pages) {
   const entries = [];
-  let started = false, numbers = null;
-  for (const page of pages) {
+  let started = false, numbers = null, subject = null;
+  const used = [];
+  for (const [index, page] of pages.entries()) {
     let found = false;
     for (const line of groupLines(page.words)) {
       const title = line.text.trim().toUpperCase();
       if (END_HEADINGS.includes(title)) { started = true; continue; }
-      if (!started || SUBJECTS.includes(title)) continue;
+      if (!started) continue;
+      if (SUBJECTS.includes(title)) { subject = titleCase(title); continue; }
       const first = line.words[0].text.toUpperCase(), rest = line.words.slice(1);
       const centre = w => (w.box[0] + w.box[2]) / 2;
       if (['Q', 'Q.', 'QUE', 'QUE.', 'QUES', 'QUES.'].includes(first) && rest.length && rest.every(w => /^\d+$/.test(w.text))) {
@@ -216,12 +231,13 @@ export function readKey(pages) {
           numbers.forEach((n, i) => { if (Math.abs(n.x - centre(w)) < Math.abs(numbers[nearest].x - centre(w))) nearest = i; });
           cells[nearest].push(w.text);
         }
-        numbers.forEach((n, i) => entries.push({number: n.number, value: cells[i].join(' ')}));
+        numbers.forEach((n, i) => entries.push({number: n.number, subject, value: cells[i].join(' ')}));
         numbers = null;
         found = true;
       }
     }
-    if (!found && entries.length) break;
+    if (found) used.push(index + 1);
+    else if (entries.length) break;
   }
-  return entries;
+  return {entries, used};
 }

@@ -2,4 +2,6 @@
 
 Turn NEET question-paper PDFs into on-screen mock tests.
 
-The app is in [`neet-pdf-to-cbt/`](neet-pdf-to-cbt/). See its [README](neet-pdf-to-cbt/README.md) for how to run and use it.
+**Use it:** https://madmax973.github.io/Pdf-to-Cbt/ (phone or PC; works offline after the first visit).
+
+The code is in [`neet-pdf-to-cbt/`](neet-pdf-to-cbt/); `docs/` is the built offline app. See the [README](neet-pdf-to-cbt/README.md).

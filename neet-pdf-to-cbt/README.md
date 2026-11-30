@@ -4,6 +4,24 @@ A free web app that turns NEET question-paper PDFs into mock tests. No AI servic
 
 Each question is shown as an image cut from your PDF, so diagrams and equations look as they do in the paper.
 
+## Two versions
+
+| | Offline app | Codespace app |
+|---|---|---|
+| Open it | https://madmax973.github.io/Pdf-to-Cbt/ | Run it yourself (below) |
+| Needs a server | No | Yes |
+| Internet | Only for the first visit and updates | Always, in Codespaces |
+| Papers and results | In that browser, on that device | In `backend/data/` |
+
+Both have the same screens and features. They do not share data.
+
+## Offline app
+
+1. Open the link with internet on and wait for **✓ Works without internet**.
+2. Optional: in the browser menu, choose **Add to Home screen** or **Install app**.
+
+Your PDFs are not uploaded anywhere. Papers and results stay until you delete them, but clearing the browser's site data removes them, a browser low on space may too, and there is no backup or sync between devices. Exam Mode uses your device's clock.
+
 ## What it does
 
 - **Extract:** finds the questions, their subjects and options, including questions that continue onto another page.
@@ -36,7 +54,7 @@ Questions are taken to end at an `Answer Key(s)` heading. If a paper has other m
 
 Extracting a paper again deletes its answer key, tests and review marks.
 
-## Run it
+## Run the Codespace app
 
 Needs Python 3.10 or newer, and Node.js 20.19+ or 22.12+. In GitHub Codespaces, use two terminals.
 
@@ -59,7 +77,7 @@ Open port **5173** from the **Ports** tab.
 
     pkill -f "uvicorn app.main:app"; pkill -f vite
 
-## Your data
+## Codespace app: your data
 
 Uploaded PDFs, question images, answer keys and results are stored in `backend/data/`. This folder is **not** saved to GitHub, so it is lost if the Codespace is deleted.
 
@@ -73,7 +91,7 @@ Uploaded PDFs, question images, answer keys and results are stored in `backend/d
 
 ## Privacy
 
-The app has **no login**. Keep the Codespaces port **Private**. Anyone who can open the app can see, change and delete everything in it. It is not ready to be put on a public website.
+The Codespace app has **no login**. Keep the Codespaces port **Private**. Anyone who can open the app can see, change and delete everything in it. It is not ready to be put on a public website.
 
 Do not add question papers or backups to this repository.
 
@@ -89,3 +107,13 @@ Do not add question papers or backups to this repository.
 | `frontend/src/main.jsx` | Papers and question review |
 | `frontend/src/test.jsx` | Test screens and results |
 | `frontend/src/key.jsx` | Answer key screen |
+| `frontend/src/offline/` | Stands in for the backend in the offline app |
+| `frontend/build-offline.mjs` | Builds the offline app into `docs/` |
+
+## Changing the offline app
+
+The screens are shared, but the offline app only changes when it is rebuilt and `docs/` is pushed:
+
+    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/frontend && npm install && npm install --no-save esbuild && node build-offline.mjs
+
+The extraction, test and scoring rules exist twice (Python in `backend/app/`, JavaScript in `src/offline/`). A rule change must be made in both.
