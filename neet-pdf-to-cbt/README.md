@@ -1,6 +1,6 @@
 # PDF to CBT
 
-A free web app that turns NEET question-paper PDFs into mock tests. No AI services, API keys or paid subscriptions.
+A free web app that turns question-paper PDFs into mock tests. No AI services, API keys or paid subscriptions.
 
 Each question is shown as an image cut from your PDF, so diagrams and equations look as they do in the paper.
 

@@ -325,7 +325,7 @@ function App() {
 
     <section className="hero">
       <p className="eyebrow">YOUR QUESTION BANK WORKSPACE</p>
-      <h1>Turn NEET PDFs into<br/><span>practice tests.</span></h1>
+      <h1>Turn your PDFs into<br/><span>practice tests.</span></h1>
       <p>Upload a paper, check its questions, then practise or take a timed exam.</p>
     </section>
 
@@ -400,7 +400,7 @@ function App() {
     </>}
 
     {!paper && !busy && !saved.length && <div className="steps">
-      <div><b>01</b><strong>Upload PDF</strong><small>Import a NEET paper</small></div>
+      <div><b>01</b><strong>Upload PDF</strong><small>Import a question paper</small></div>
       <div><b>02</b><strong>Verify questions</strong><small>Extract and correct</small></div>
       <div><b>03</b><strong>Take CBT</strong><small>Practice or exam mode</small></div>
     </div>}
