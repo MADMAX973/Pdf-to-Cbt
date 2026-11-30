@@ -17,3 +17,6 @@ neet-pdf-to-cbt/backend/data/
 # Local copies
 pdf-cbt-source.zip
 step*.zip
+
+# Backups of uploaded papers and results
+data-backup*.zip

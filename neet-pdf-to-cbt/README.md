@@ -1,22 +1,91 @@
 # PDF to CBT
 
-Free web app that turns NEET question-paper PDFs into mock tests. No AI services or API keys.
+A free web app that turns NEET question-paper PDFs into mock tests. No AI services, API keys or paid subscriptions.
 
-## Status
-Working: PDF upload, page rendering and preview.
-Not built yet: question extraction, OCR, review/editing, Practice Mode, Exam Mode, scoring.
+Each question is shown as an image cut from your PDF, so diagrams and equations look as they do in the paper.
 
-## Run
-Backend (terminal 1):
+## What it does
 
-    cd backend
-    pip install -r requirements.txt
-    python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+- **Extract:** finds the questions, their subjects and options, including questions that continue onto another page.
+- **Review:** mark questions for review, remove or restore them. Papers are saved.
+- **Practice Mode:** your own pace, optional stopwatch or countdown, progress saved.
+- **Exam Mode:** countdown that submits automatically. The clock keeps running if you leave.
+- **Answer key (optional):** enter one by one, type it quickly, or read a printed table from the PDF and confirm it.
+- **Scoring:** +4 correct, −1 wrong, 0 unanswered. No score without a key. The app never guesses answers.
 
-Frontend (terminal 2):
+## What it can read
 
-    cd frontend
-    npm install
-    npm run dev -- --host 0.0.0.0
+| Supported | Not supported yet |
+|---|---|
+| PDFs with selectable text, up to 100 MB | Scanned or photographed papers (no OCR) |
+| One-column layout | Two-column layouts |
+| Questions numbered `1)`, options `(1)` to `(4)` | Other numbering styles, such as `1.` or `(A)` |
+| Subject headings: Physics, Chemistry, Biology, Botany, Zoology | Bonus or multiple-answer questions |
+| Printed key: an `Answer Key(s)` heading above `Q.` and `A.` rows | Other answer key layouts, or a key in a separate file |
 
-Uploaded PDFs and page images are stored in `backend/data/` (not committed).
+It has been tried on a small number of papers from one publisher. **Always compare the question counts and a sample of questions with your paper.** The extracted text can miss equations; the images are what count.
+
+Questions are taken to end at an `Answer Key(s)` heading. If a paper has other material after its questions, set **Last question page** before extracting.
+
+## How to use
+
+1. Upload a PDF, then tap **Extract questions**.
+2. Check the counts and look through some questions.
+3. Optionally add the answer key.
+4. Start a Practice or Exam test.
+
+Extracting a paper again deletes its answer key, tests and review marks.
+
+## Run it
+
+Needs Python 3.10 or newer, and Node.js 20.19+ or 22.12+. In GitHub Codespaces, use two terminals.
+
+**First time only**
+
+    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/backend && pip install -r requirements.txt
+    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/frontend && npm install
+
+**Terminal 1: backend**
+
+    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+**Terminal 2: frontend**
+
+    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/frontend && npm run dev -- --host 0.0.0.0
+
+Open port **5173** from the **Ports** tab.
+
+**To restart both**, run this first, then the two commands above:
+
+    pkill -f "uvicorn app.main:app"; pkill -f vite
+
+## Your data
+
+Uploaded PDFs, question images, answer keys and results are stored in `backend/data/`. This folder is **not** saved to GitHub, so it is lost if the Codespace is deleted.
+
+**Back up** (then download `data-backup.zip` from the file list):
+
+    cd /workspaces/Pdf-to-Cbt && rm -f data-backup.zip && zip -qr data-backup.zip neet-pdf-to-cbt/backend/data
+
+**Restore** (after uploading `data-backup.zip` to the same folder):
+
+    cd /workspaces/Pdf-to-Cbt && unzip -o data-backup.zip
+
+## Privacy
+
+The app has **no login**. Keep the Codespaces port **Private**. Anyone who can open the app can see, change and delete everything in it. It is not ready to be put on a public website.
+
+Do not add question papers or backups to this repository.
+
+## Code
+
+| File | Purpose |
+|---|---|
+| `backend/app/main.py` | Upload, saved papers, extraction, review |
+| `backend/app/extractor.py` | Finds questions in a PDF |
+| `backend/app/trim.py` | Trims blank space from question images |
+| `backend/app/attempts.py` | Practice and Exam Mode |
+| `backend/app/answerkey.py` | Answer keys and scoring |
+| `frontend/src/main.jsx` | Papers and question review |
+| `frontend/src/test.jsx` | Test screens and results |
+| `frontend/src/key.jsx` | Answer key screen |
