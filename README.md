@@ -8,10 +8,10 @@ Each question is shown as an image cut from your PDF, so diagrams and equations 
 
 | | Offline app | Codespace app |
 |---|---|---|
-| Open it | https://madmax973.github.io/Pdf-to-Cbt/ | Run it yourself (below) |
+| Open it | https://madmax973.github.io/Pdf-to-Cbt/ |
 | Needs a server | No | Yes |
-| Internet | Only for the first visit and updates | Always, in Codespaces |
-| Papers and results | In that browser, on that device | In `backend/data/` |
+| Internet | Only for the first visit and updates |
+| Papers and results | In that browser, on that device |
 
 Both have the same screens and features. They do not share data.
 
