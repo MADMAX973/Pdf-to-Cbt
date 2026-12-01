@@ -108,3 +108,4 @@
 /* Give question images more of a phone screen */
 @media(max-width:700px){.shell{padding-left:10px;padding-right:10px}.viewer,.testPanel{padding-left:8px;padding-right:8px}}
 .stack.zoomed{width:180%}
+.actions label.btn{font-size:13px;display:flex;align-items:center;justify-content:center}

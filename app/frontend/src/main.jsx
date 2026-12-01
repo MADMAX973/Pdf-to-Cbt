@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
-import {API, api, subjectName} from './api.js';
+import {API, OFFLINE, api, sendJson, subjectName} from './api.js';
 import {Attempt, TestPanel} from './test.jsx';
 import {KeyPanel} from './key.jsx';
 import './style.css';
@@ -68,6 +68,7 @@ function Questions({paperId, result, onChange}) {
   return <>
     <div className="summary">
       <b>{kept.length} questions</b>
+      {result.layout && <small>Read as {result.layout}.</small>}
       <div className="chips">
         {Object.entries(totals).map(([name, n]) => <span key={name}>{name}: {n}</span>)}
       </div>
@@ -84,7 +85,7 @@ function Questions({paperId, result, onChange}) {
       {question && <>
         <div className="viewerHead">
           <b>{subjectName(question)} · Q{question.printed_number}</b>
-          <small>{position + 1} of {shown.length} · PDF page {question.segments.map(s => s.page).join(', ')}</small>
+          <small>{position + 1} of {shown.length} · PDF page {[...new Set(question.segments.map(s => s.page))].join(', ')}</small>
           <button className="plain" onClick={() => setZoom(!zoom)}>{zoom ? 'Fit width' : 'Zoom in'}</button>
         </div>
         {question.needs_review && <div className="warning">
@@ -132,6 +133,40 @@ function Questions({paperId, result, onChange}) {
       </div>)}
     </div>}
   </>;
+}
+
+// For papers that have no subject headings.
+function Subjects({paperId, total, onChange}) {
+  const usual = total === 180 ? [45, 90] : total === 200 ? [50, 100] : ['', ''];
+  const [physics, setPhysics] = useState(usual[0]);
+  const [chemistry, setChemistry] = useState(usual[1]);
+  const [error, setError] = useState('');
+
+  async function save(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      onChange(await api(`/api/papers/${paperId}/subjects`,
+        sendJson({physicsEnd: Number(physics), chemistryEnd: Number(chemistry)}), 'Could not set the subjects'));
+    } catch (x) {
+      setError(x.message);
+    }
+  }
+
+  return <form className="testPanel" onSubmit={save}>
+    <h3>Set subjects (optional)</h3>
+    <p className="hint">No subject headings were found. Check these against your paper. Questions after Chemistry become Biology.</p>
+    <div className="fields">
+      <label>Physics ends at question
+        <input type="number" inputMode="numeric" value={physics} onChange={e => setPhysics(e.target.value)}/>
+      </label>
+      <label>Chemistry ends at question
+        <input type="number" inputMode="numeric" value={chemistry} onChange={e => setChemistry(e.target.value)}/>
+      </label>
+    </div>
+    <button className="btn">Set subjects</button>
+    {error && <div className="error">{error}</div>}
+  </form>;
 }
 
 function SavedPapers({papers, onOpen, onDelete}) {
@@ -363,13 +398,19 @@ function App() {
       </form>
       {extracting && <p className="notice">Finding questions and saving their images. This can take a minute.</p>}
       {error && <div className="error"><AlertCircle size={17}/>{error}</div>}
-      {scanned.length > 0 && <p className="notice">
+      {scanned.length > 0 && !emptyRun?.reason && <p className="notice">
         Pages with no text were skipped (scanned pages are not supported yet): {scanned.join(', ')}
       </p>}
       {emptyRun && <p className="notice">
-        No questions found, so nothing was changed. For now only papers numbered "1)" with options "(1)" to "(4)" are supported.
+        {emptyRun.reason === 'scanned'
+          ? 'This PDF is a scan (pictures of pages). Scanned papers are not supported yet, so nothing was changed.'
+          : 'No questions found, so nothing was changed. Supported: options "(1)" to "(4)" with questions numbered "1)" in one column'
+            + (OFFLINE ? ', or "1." in two columns.' : '.')}
       </p>}
 
+      {OFFLINE && result && !extracting && result.questions.some(q => q.subject === 'Unknown') &&
+        <Subjects key={'subjects' + run} paperId={paper.paper_id} total={result.questions.length}
+          onChange={next => { setResult(next); setRun(n => n + 1); }}/>}
       {result && !extracting && <TestPanel key={'test' + run} paperId={paper.paper_id} questions={result.questions}
         keyVersion={keyVersion} onOpen={openAttempt} onAttempts={onAttempts}/>}
       {result && !extracting && <KeyPanel key={'key' + run} paperId={paper.paper_id} questions={result.questions}

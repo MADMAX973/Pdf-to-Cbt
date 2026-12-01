@@ -4,6 +4,8 @@
 import {extractPaper, findAnswerTable, previewPages} from './reader.js';
 
 export const API = '';
+// Screens show the features that exist only in this version.
+export const OFFLINE = true;
 export const sendJson = body => ({method: 'POST', body: JSON.stringify(body)});
 export const subjectName = q => q.subject === 'Unknown' ? 'No subject' : q.subject;
 
@@ -163,7 +165,8 @@ async function extract(id, lastPage) {
       needs_review: q.problems.length > 0, possible_duplicate_of: q.duplicateOf,
       images: images.get(q.id), removed: false, edited: false,
     }));
-    const result = {questions, scanned_pages: found.scanned, count: questions.length, last_page: lastPage};
+    const result = {questions, scanned_pages: found.scanned, count: questions.length, last_page: lastPage,
+      layout: found.layout, reason: found.reason || null};
     if (!result.count) {
       await removeFiles(folder);
       return result;
@@ -207,7 +210,8 @@ const questionsOf = record => record.result?.questions.length
 // would give a wrong score.
 export function matchKey(entries, questions) {
   if (!entries.length) {
-    fail(422, 'No answer key table was found. It needs an "Answer Key" heading above rows of "Q." and "A.".');
+    fail(422, 'No answer key was found. It can read "Q." and "A." rows under an "Answer Key" heading, '
+      + 'or a list like "1. (2)". Scanned keys are not supported yet.');
   }
   if (entries.length !== questions.length) {
     fail(422, `The printed key lists ${entries.length} answers but ${questions.length} questions were extracted, `
@@ -256,12 +260,36 @@ function saveKey(id, key) {
   });
 }
 
-async function readKeyFromPdf(id) {
+// Reads the key from the paper itself, or from another PDF if one is given.
+async function readKeyFromPdf(id, other) {
   const record = await loadPaper(id);
   const questions = questionsOf(record);
-  const pdf = await get('files', `${id}/pdf`) || fail(404, 'The PDF is missing. Please upload it again.');
-  const {entries, used} = await findAnswerTable(pdf);
+  const pdf = other || await get('files', `${id}/pdf`) || fail(404, 'The PDF is missing. Please upload it again.');
+  let found;
+  try {
+    found = await findAnswerTable(pdf);
+  } catch (x) {
+    fail(422, `Could not read that PDF: ${x?.message || x}`);
+  }
+  const {entries, used} = found;
   return {...matchKey(entries, questions), pages: used};
+}
+
+// For papers without subject headings: Physics, then Chemistry, then Biology.
+function setSubjects(id, {physicsEnd, chemistryEnd}) {
+  return locked(async () => {
+    const record = await loadPaper(id);
+    const questions = questionsOf(record);
+    if (!(Number.isInteger(physicsEnd) && Number.isInteger(chemistryEnd)
+        && physicsEnd >= 1 && chemistryEnd > physicsEnd && chemistryEnd < questions.length)) {
+      fail(400, `Enter two question counts in order, both below ${questions.length}.`);
+    }
+    questions.forEach((q, i) => {
+      q.subject = i < physicsEnd ? 'Physics' : i < chemistryEnd ? 'Chemistry' : 'Biology';
+    });
+    await put('papers', record);
+    return (await viewPaper(record)).result;
+  });
 }
 
 // ---- tests ---------------------------------------------------------------
@@ -399,7 +427,8 @@ const ROUTES = [
   ['POST', /^\/api\/papers\/(\w+)\/attempts$/, ([id], body) => startAttempt(id, body)],
   ['GET', /^\/api\/papers\/(\w+)\/key$/, async ([id]) => ({key: keyOf(await loadPaper(id))})],
   ['POST', /^\/api\/papers\/(\w+)\/key$/, ([id], body) => saveKey(id, body.key)],
-  ['POST', /^\/api\/papers\/(\w+)\/key\/read$/, ([id]) => readKeyFromPdf(id)],
+  ['POST', /^\/api\/papers\/(\w+)\/key\/read$/, ([id], body) => readKeyFromPdf(id, body?.get('file'))],
+  ['POST', /^\/api\/papers\/(\w+)\/subjects$/, ([id], body) => setSubjects(id, body)],
   ['GET', /^\/api\/attempts\/(\w+)$/, ([id]) => getAttempt(id)],
   ['DELETE', /^\/api\/attempts\/(\w+)$/, ([id]) => discard(id)],
   ['POST', /^\/api\/attempts\/(\w+)\/progress$/, ([id], body) => saveProgress(id, body)],

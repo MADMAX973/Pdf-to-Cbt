@@ -1,6 +1,6 @@
 // The answer key panel: one by one, quick entry, or read from the PDF.
 import React, {useEffect, useState} from 'react';
-import {api, sendJson, subjectName} from './api.js';
+import {OFFLINE, api, sendJson, subjectName} from './api.js';
 import {QuestionImage, bySubject} from './test.jsx';
 
 // Question numbers with an option shown under each.
@@ -109,15 +109,21 @@ export function KeyPanel({paperId, questions, unfinished, onSaved}) {
     }
   }
 
-  async function readPdf() {
+  async function readPdf(file) {
+    let options = {method: 'POST'};
+    if (file) {
+      const body = new FormData();
+      body.append('file', file);
+      options = {method: 'POST', body};
+    }
     setBusy(true);
     setError('');
     setMessage('');
     setProposal(null);
     try {
-      const found = await api(`/api/papers/${paperId}/key/read`, {method: 'POST'}, 'Could not read the key');
+      const found = await api(`/api/papers/${paperId}/key/read`, options, 'Could not read the key');
       setProposal({key: found.key, shown: questions, note:
-        `Read ${Object.keys(found.key).length} of ${questions.length} answers from PDF page ${found.pages.join(', ')}. ` +
+        `Read ${Object.keys(found.key).length} of ${questions.length} answers from ${file ? file.name + ', ' : ''}PDF page ${found.pages.join(', ')}. ` +
         (found.unreadable.length ? `${found.unreadable.length} entries are not a single option (1 to 4) and will not be scored. ` : '') +
         'Compare a few from each subject with the printed key before confirming.'});
     } catch (x) {
@@ -180,8 +186,15 @@ export function KeyPanel({paperId, questions, unfinished, onSaved}) {
       </form>}
 
       {method === 'pdf' && <>
-        <p className="hint">Copies the answer table printed in the PDF. Nothing is saved until you confirm.</p>
-        <button className="btn" disabled={busy} onClick={readPdf}>{busy ? 'Reading…' : 'Read key from PDF'}</button>
+        <p className="hint">Copies a printed answer key. Nothing is saved until you confirm.</p>
+        <div className="actions">
+          <button className="btn" disabled={busy} onClick={() => readPdf()}>{busy ? 'Reading…' : 'Read key from this paper'}</button>
+          {OFFLINE && <label className="btn">
+            Choose answer key PDF
+            <input type="file" accept="application/pdf,.pdf" disabled={busy}
+              onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) readPdf(file); }}/>
+          </label>}
+        </div>
       </>}
 
       {proposal && <>

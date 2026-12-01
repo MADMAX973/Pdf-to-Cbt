@@ -13,7 +13,7 @@ Each question is shown as an image cut from your PDF, so diagrams and equations 
 | Internet | Only for the first visit and updates | Always, in Codespaces |
 | Papers and results | In that browser, on that device | In `backend/data/` |
 
-Both have the same screens and features. They do not share data.
+Both have the same test screens. The offline app reads more paper formats (see below). They do not share data.
 
 ## Offline app
 
@@ -28,22 +28,27 @@ Your PDFs are not uploaded anywhere. Papers and results stay until you delete th
 - **Review:** mark questions for review, remove or restore them. Papers are saved.
 - **Practice Mode:** your own pace, optional stopwatch or countdown, progress saved.
 - **Exam Mode:** countdown that submits automatically. The clock keeps running if you leave.
-- **Answer key (optional):** enter one by one, type it quickly, or read a printed table from the PDF and confirm it.
+- **Answer key (optional):** enter one by one, type it quickly, or read a printed key from a PDF and confirm it.
 - **Scoring:** +4 correct, −1 wrong, 0 unanswered. No score without a key. The app never guesses answers.
 
 ## What it can read
 
-| Supported | Not supported yet |
-|---|---|
-| PDFs with selectable text, up to 100 MB | Scanned or photographed papers (no OCR) |
-| One-column layout | Two-column layouts |
-| Questions numbered `1)`, options `(1)` to `(4)` | Other numbering styles, such as `1.` or `(A)` |
-| Subject headings: Physics, Chemistry, Biology, Botany, Zoology | Bonus or multiple-answer questions |
-| Printed key: an `Answer Key(s)` heading above `Q.` and `A.` rows | Other answer key layouts, or a key in a separate file |
+The offline app works out the layout by itself. There is nothing to choose.
 
-It has been tried on a small number of papers from one publisher. **Always compare the question counts and a sample of questions with your paper.** The extracted text can miss equations; the images are what count.
+| | Offline app | Codespace app |
+|---|---|---|
+| One column, questions numbered `1)` | Yes | Yes |
+| Two columns, questions numbered `1.` | Yes | No |
+| Printed key: `Answer Key(s)` heading above `Q.` and `A.` rows | Yes | Yes |
+| Printed key: a list such as `1. (2)` | Yes | No |
+| Answer key in a separate PDF | Yes | No |
+| Setting subjects when a paper has no subject headings | Yes | No |
 
-Questions are taken to end at an `Answer Key(s)` heading. If a paper has other material after its questions, set **Last question page** before extracting.
+Neither version supports scanned or photographed papers or keys (no OCR), options labelled `(A)`, or bonus and double answers (those questions are left unscored). PDFs need selectable text and must be 100 MB or smaller. Options are `(1)` to `(4)`. Subject headings read: Physics, Chemistry, Biology, Botany, Zoology.
+
+It has been tried on a small number of papers. **Always compare the question counts and a sample of questions with your paper, and a few answers with the printed key.** The app cannot tell if a separate key file belongs to a different test with the same number of questions. The extracted text can miss equations; the images are what count.
+
+Questions are taken to end at an answer key or solutions heading. If a paper has other material after its questions, set **Last question page** before extracting.
 
 ## How to use
 
@@ -116,4 +121,4 @@ The screens are shared, but the offline app only changes when it is rebuilt and 
 
     cd /workspaces/Pdf-to-Cbt/app/frontend && npm install && npm install --no-save esbuild && node build-offline.mjs
 
-The extraction, test and scoring rules exist twice (Python in `backend/app/`, JavaScript in `src/offline/`). A rule change must be made in both.
+The extraction, test and scoring rules exist twice (Python in `backend/app/`, JavaScript in `src/offline/`). A change to a rule both versions have must be made in both. Two-column papers, list-style keys, separate key files and subjects by range exist only in `src/offline/`.

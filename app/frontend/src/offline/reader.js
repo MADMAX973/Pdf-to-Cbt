@@ -1,7 +1,7 @@
 // Reads PDFs with PDF.js on this device: page previews, words, pictures and
 // the question images.
 import * as pdfjs from './vendor/pdf.min.mjs';
-import {buildQuestions, groupLines, readKey} from './extractor.js';
+import {extractQuestions, groupLines, readKey} from './extractor.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -180,7 +180,7 @@ export function extractPaper(file, lastPage, save) {
       });
       page.cleanup();
     }
-    const result = buildQuestions(pages);
+    const result = extractQuestions(pages);
 
     // Render one page at a time to keep memory low on a phone.
     const parts = new Map();     // page number -> [{q, part}]
