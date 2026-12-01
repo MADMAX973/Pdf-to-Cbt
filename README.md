@@ -1,15 +1,15 @@
 # PDF to CBT
 
 A free web app that turns question-paper PDFs into mock tests. No AI services, API keys or paid subscriptions.
-
+Mainly for NEET JEE etc Exam Students
 Each question is shown as an image cut from your PDF, so diagrams and equations look as they do in the paper.
 
-## Two versions
+##
 
-| | Offline app | Codespace app |
+| | Offline app |
 |---|---|---|
 | Open it | https://madmax973.github.io/Pdf-to-Cbt/ |
-| Needs a server | No | Yes |
+| Needs a server | No |
 | Internet | Only for the first visit and updates |
 | Papers and results | In that browser, on that device |
 
