@@ -60,16 +60,16 @@ Needs Python 3.10 or newer, and Node.js 20.19+ or 22.12+. In GitHub Codespaces, 
 
 **First time only**
 
-    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/backend && pip install -r requirements.txt
-    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/frontend && npm install
+    cd /workspaces/Pdf-to-Cbt/app/backend && pip install -r requirements.txt
+    cd /workspaces/Pdf-to-Cbt/app/frontend && npm install
 
 **Terminal 1: backend**
 
-    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    cd /workspaces/Pdf-to-Cbt/app/backend && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 **Terminal 2: frontend**
 
-    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/frontend && npm run dev -- --host 0.0.0.0
+    cd /workspaces/Pdf-to-Cbt/app/frontend && npm run dev -- --host 0.0.0.0
 
 Open port **5173** from the **Ports** tab.
 
@@ -83,7 +83,7 @@ Uploaded PDFs, question images, answer keys and results are stored in `backend/d
 
 **Back up** (then download `data-backup.zip` from the file list):
 
-    cd /workspaces/Pdf-to-Cbt && rm -f data-backup.zip && zip -qr data-backup.zip neet-pdf-to-cbt/backend/data
+    cd /workspaces/Pdf-to-Cbt && rm -f data-backup.zip && zip -qr data-backup.zip app/backend/data
 
 **Restore** (after uploading `data-backup.zip` to the same folder):
 
@@ -114,6 +114,6 @@ Do not add question papers or backups to this repository.
 
 The screens are shared, but the offline app only changes when it is rebuilt and `docs/` is pushed:
 
-    cd /workspaces/Pdf-to-Cbt/neet-pdf-to-cbt/frontend && npm install && npm install --no-save esbuild && node build-offline.mjs
+    cd /workspaces/Pdf-to-Cbt/app/frontend && npm install && npm install --no-save esbuild && node build-offline.mjs
 
 The extraction, test and scoring rules exist twice (Python in `backend/app/`, JavaScript in `src/offline/`). A rule change must be made in both.

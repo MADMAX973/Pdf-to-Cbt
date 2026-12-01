@@ -12,10 +12,9 @@ __pycache__/
 *.pyc
 
 # Uploaded papers and rendered pages
-neet-pdf-to-cbt/backend/data/
+app/backend/data/
 
 # Local copies
-pdf-cbt-source.zip
 step*.zip
 
 # Backups of uploaded papers and results

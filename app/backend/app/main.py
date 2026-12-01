@@ -9,7 +9,6 @@ import time
 
 import pymupdf
 from fastapi import FastAPI, UploadFile, File, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -29,11 +28,6 @@ PAPER_ID = re.compile(r"[0-9a-f]{12}")
 QUESTION_LABEL = re.compile(r"(?m)^\s*(\d{1,3})[.)]\s+")
 
 app = FastAPI(title="PDF to CBT API", version="0.7.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
-    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
-)
 # Only rendered pages are public. Uploaded PDFs are not served.
 app.mount("/files/renders", StaticFiles(directory=RENDERS), name="renders")
 
@@ -59,11 +53,6 @@ def save_record(record):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
-
-
-@app.get("/api/health")
-def health():
-    return {"status": "ok"}
 
 
 @app.post("/api/papers")

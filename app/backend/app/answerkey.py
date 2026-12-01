@@ -3,8 +3,6 @@
 Answers only ever come from the user or from a table printed in the PDF.
 Nothing here works out or guesses an answer.
 """
-import re
-
 import pymupdf
 from fastapi import HTTPException
 from pydantic import BaseModel
