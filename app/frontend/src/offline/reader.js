@@ -254,47 +254,55 @@ export function cutScan(file, scan, save) {
     const parts = new Map(), done = new Map();
     cuts.forEach((list, n) => list.forEach((part, i) => {
       if (!parts.has(part.page)) parts.set(part.page, []);
-      parts.get(part.page).push({n, i, box: part.box, tilt: part.tilt});
+      parts.get(part.page).push({n, i, ...part});
     }));
-    const sheet = newCanvas(1, 1), kept = [];
+    const sheet = newCanvas(1, 1);
     for (const number of [...parts.keys()].sort((a, b) => a - b)) {
       const page = await doc.getPage(number);
       await renderPage(page, ZOOM * 1.4, sheet);
-      for (const {n, i, box, tilt} of parts.get(number)) {
-        const x0 = Math.round(box[0] * sheet.width), x1 = Math.round(box[2] * sheet.width);
-        const y0 = Math.round(box[1] * sheet.height), y1 = Math.round(box[3] * sheet.height);
-        // A crooked page: the top and bottom edges slope with the text lines.
-        const rise = Math.round(tilt * (x1 - x0)), low = Math.min(0, rise), high = Math.max(0, rise);
-        const crop = newCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0 + high - low));
+      const {width, height} = sheet;
+      const rgba = sheet.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, width, height).data;
+      const dark = new Uint8Array(width * height);
+      for (let i = 0; i < dark.length; i++) dark[i] = rgba[i * 4] * 0.299 + rgba[i * 4 + 1] * 0.587 + rgba[i * 4 + 2] * 0.114 < 175 ? 1 : 0;
+      // The same line is used under one question and above the next, so they never overlap.
+      const seams = new Map();
+      const seamAt = (box, y, x0, x1) => {
+        const key = box[0] + '/' + y;
+        if (!seams.has(key)) seams.set(key, findSeam(dark, width, height, x0, x1, Math.round(y * height)));
+        return seams.get(key);
+      };
+      for (const {n, i, box, seamTop, seamBottom} of parts.get(number)) {
+        const x0 = Math.round(box[0] * width), x1 = Math.round(box[2] * width);
+        const y0 = Math.round(box[1] * height), y1 = Math.round(box[3] * height);
+        const top = seamTop ? seamAt(box, box[1], x0, x1) : null;
+        const bottom = seamBottom ? seamAt(box, box[3], x0, x1) : null;
+        const lines = (edge, flat) => edge || [{x: x0, y: flat}, {x: x1, y: flat}];
+        const upper = lines(top, y0), lower = lines(bottom, y1);
+        const ys = [...upper, ...lower].map(p => p.y);
+        const base = Math.min(...ys), crop = newCanvas(Math.max(1, x1 - x0), Math.max(1, Math.max(...ys) - base));
         const context = crop.getContext('2d', {willReadFrequently: true});
         context.fillStyle = '#fff';
         context.fillRect(0, 0, crop.width, crop.height);
-        context.save();
         context.beginPath();
-        const w = crop.width, top = -low, bottom = y1 - y0 - low;
-        context.moveTo(0, top);
-        context.lineTo(w, top + rise);
-        context.lineTo(w, bottom + rise);
-        context.lineTo(0, bottom);
+        upper.forEach((p, k) => k ? context.lineTo(p.x - x0, p.y - base) : context.moveTo(p.x - x0, p.y - base));
+        [...lower].reverse().forEach(p => context.lineTo(p.x - x0, p.y - base));
         context.closePath();
         context.clip();
-        context.drawImage(sheet, -x0, -(y0 + low));
-        context.restore();
+        context.drawImage(sheet, -x0, -base);
         if (!done.has(n)) done.set(n, []);
         done.get(n)[i] = {crop, page: number, box};
         if (done.get(n).filter(Boolean).length === cuts[n].length) {
           const blobs = [], segments = [];
           for (const {crop: c, page: pg, box: b} of done.get(n)) {
-            const bottom = inkBottom(c);
-            if (bottom === 0 && blobs.length) { c.width = c.height = 0; continue; }  // nothing there
-            const trimmed = newCanvas(c.width, Math.min(c.height, bottom + MARGIN));
+            const ink = inkBottom(c);
+            if (ink === 0 && blobs.length) { c.width = c.height = 0; continue; }  // nothing there
+            const trimmed = newCanvas(c.width, Math.min(c.height, ink + MARGIN));
             trimmed.getContext('2d').drawImage(c, 0, 0);
             blobs.push(await toBlob(trimmed, 'image/png'));
             segments.push({page: pg, box: b});
             c.width = c.height = trimmed.width = trimmed.height = 0;
           }
           await save(n + 1, blobs, segments);
-          kept.push(n);
           done.delete(n);
         }
       }
@@ -303,6 +311,44 @@ export function cutScan(file, scan, save) {
     sheet.width = sheet.height = 0;
     return cuts.length;
   });
+}
+
+// A line from left to right that stays in the white gap between lines of text,
+// starting at height y0 on the left. Follows tilted or curved photographed pages.
+// Returns [{x, y}] every few pixels.
+export function findSeam(dark, width, height, x0, x1, y0) {
+  const step = 4, reach = 45, rows = 2 * reach + 1, columns = Math.max(2, Math.floor((x1 - x0) / step));
+  const cost = new Float32Array(columns * rows).fill(Infinity), from = new Int8Array(columns * rows);
+  const ink = (c, row) => {
+    const y = y0 - reach + row;
+    if (y < 1 || y >= height - 1) return 5;
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = 0; dx < step; dx++) sum += dark[(y + dy) * width + x0 + c * step + dx];
+    return sum;
+  };
+  for (let row = reach - 3; row <= reach + 3; row++) cost[row] = ink(0, row) + Math.abs(row - reach) * 0.3;
+  for (let c = 1; c < columns; c++) {
+    for (let row = 0; row < rows; row++) {
+      let best = Infinity, move = 0;
+      for (let d = -1; d <= 1; d++) {
+        const before = row + d;
+        if (before < 0 || before >= rows) continue;
+        const value = cost[(c - 1) * rows + before] + (d ? 0.15 : 0);
+        if (value < best) { best = value; move = d; }
+      }
+      if (best < Infinity) { cost[c * rows + row] = best + ink(c, row); from[c * rows + row] = move; }
+    }
+  }
+  let row = 0;
+  for (let r = 1; r < rows; r++) if (cost[(columns - 1) * rows + r] < cost[(columns - 1) * rows + row]) row = r;
+  const path = [];
+  for (let c = columns - 1; c >= 0; c--) {
+    path.push({x: x0 + c * step, y: y0 - reach + row});
+    row += from[c * rows + row];
+  }
+  path.reverse();
+  path.push({x: x1, y: path.at(-1).y});
+  return path;
 }
 
 // The y position just below the lowest mark on a canvas.

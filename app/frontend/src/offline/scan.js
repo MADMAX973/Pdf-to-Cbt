@@ -137,20 +137,6 @@ function columnMarks(words) {
   return {marks, slope: marks.length >= 4 ? best.slope : 0};
 }
 
-// A page photographed crooked: how far text lines drop toward the right (rise over run).
-// The slant that makes the bottoms of the words line up most sharply is the right one.
-export function tiltOf(words, height) {
-  let best = {score: -1, tilt: 0};
-  for (let step = -80; step <= 80; step++) {
-    const tilt = step / 1000, rows = new Float64Array(height + 400);
-    for (const b of words) rows[Math.round(b[3] - tilt * (b[0] + b[2]) / 2 + 200)]++;
-    let score = 0;
-    for (const v of rows) score += v * v;
-    if (score > best.score) best = {score, tilt};
-  }
-  return best.tilt;
-}
-
 // Everything needed from one page.
 export function readPage(image) {
   const {width, height} = image;
@@ -163,7 +149,6 @@ export function readPage(image) {
     const words = wordsIn(ink, width, lo, hi, top, bottom - 6);
     const {marks, slope} = columnMarks(words);
     return {
-      tilt: words.length >= 40 ? tiltOf(words, height) : null,
       slope,
       marks: marks.map(b => b[1] / height),
       lines: [...new Set(words.map(b => b[1]))].sort((a, b) => a - b).map(y => y / height),
@@ -201,7 +186,6 @@ export function proposeMarks(pages) {
       top: p.top, bottom: p.bottom,
       mid: p.strength < 0.5 || Math.abs(p.mid - usual) > 0.08 ? usual : p.mid,
       lines: p.columns.map(c => c.lines),
-      tilts: p.columns.map(c => c.tilt ?? p.columns.find(o => o.tilt !== null)?.tilt ?? 0),
     })),
   };
 }
@@ -215,10 +199,12 @@ export function cutQuestions(scan) {
   const order = mark => (mark.page - 1) * used.length + mark.column;
   const marks = scan.marks.filter(m => used.includes(m.column))
     .sort((a, b) => order(a) - order(b) || a.y - b.y);
+  // Edges at a mark follow the gap between lines (see the reader); others are level.
   const box = (index, y0, y1) => {
     const page = pages[Math.floor(index / used.length)], column = index % used.length;
     const [x0, x1] = column ? [page.mid + 0.004, 1] : [0, page.mid - 0.004];
-    return {page: Math.floor(index / used.length) + 1, column, tilt: page.tilts?.[column] || 0, box: [x0, y0 ?? page.top, x1, y1 ?? page.bottom]};
+    return {page: Math.floor(index / used.length) + 1, column, seamTop: y0 !== null, seamBottom: y1 !== null,
+      box: [x0, y0 ?? page.top, x1, y1 ?? page.bottom]};
   };
   const above = y => y - 0.006;
   return marks.map((mark, n) => {
