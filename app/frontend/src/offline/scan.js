@@ -112,42 +112,91 @@ const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 
 // The left edge of the running text (it may lean in a crooked scan), and the
 // words that stick out to the left of it.
-function columnMarks(words) {
+function columnMarks(words, early = 0) {
   const middle = b => (b[1] + b[3]) / 2;
   const first = words.filter(b => !words.some(o => o !== b && o[0] < b[0] && o[1] - 2 <= middle(b) && middle(b) <= o[3] + 2));
   if (first.length < 4) return {marks: [], slope: 0};
-  let best = {count: 0, spread: Infinity, slope: 0, offset: 0};
+  // The best line for each slope; most words on it first, then the straightest.
+  const models = [];
   for (let s = -25; s <= 25; s++) {
     const slope = s / 500;
     const offsets = first.map(b => b[0] - slope * middle(b));
+    let best = null;
     for (const value of offsets) {
       const near = offsets.filter(o => Math.abs(o - value) < 7);
       const centre = median(near);
       const spread = near.reduce((sum, o) => sum + Math.abs(o - centre), 0);
-      // Most words on the line; among equals, the tightest (and so the straightest).
-      if (near.length > best.count || (near.length === best.count && spread < best.spread)) {
+      if (!best || near.length > best.count || (near.length === best.count && spread < best.spread)) {
         best = {count: near.length, spread, slope, offset: centre};
       }
     }
+    models.push(best);
   }
-  const marks = first.filter(b => {
-    const out = best.slope * middle(b) + best.offset - b[0];
-    return out >= 28 && out <= 110 && b[2] - b[0] >= 14 && b[2] - b[0] <= 75 && b[3] - b[1] >= 15;
+  models.sort((a, b) => b.count - a.count || a.spread - b.spread);
+  // A question number has text after it on the same line.
+  const followed = b => words.some(o => o !== b && o[0] > b[2] && o[0] - b[2] < 90 && o[1] < b[3] - 3 && o[3] > b[1] + 3);
+  const marksFor = model => first.filter(b => {
+    const out = model.slope * middle(b) + model.offset - b[0];
+    return out >= 28 && out <= 110 && b[2] - b[0] >= 14 && b[2] - b[0] <= 75 && b[3] - b[1] >= 15 && followed(b);
   }).sort((a, b) => a[1] - b[1]);
-  return {marks, slope: marks.length >= 4 ? best.slope : 0};
+  // Near the very top of the page a QR code or logo can stick out like a number.
+  // There, a mark must be about as tall as the numbers further down the page.
+  const keepSimilar = marks => {
+    const rest = marks.filter(b => b[1] >= early);
+    if (rest.length < 2) return rest;
+    const typical = median(rest.map(b => b[3] - b[1]));
+    return marks.filter(b => b[1] >= early || b[3] - b[1] <= typical * 1.35);
+  };
+  // Usually the left edge of the text. A page with hardly any marks (a cover page
+  // whose instructions are set further in) may have another edge; try a few.
+  const tried = [];
+  let result = {marks: [], slope: 0};
+  for (const model of models) {
+    if (tried.length && (model.count < 3 || tried.some(t => Math.abs(t.offset - model.offset) < 15))) continue;
+    if (tried.length >= 3) break;
+    tried.push(model);
+    const marks = keepSimilar(marksFor(model));
+    if (marks.length > result.marks.length) result = {marks, slope: model.slope};
+    if (result.marks.length >= 3) break;
+  }
+  return result;
+}
+
+// True if a rectangle's side rises from the left end of the line at height y
+// (a box drawn around the instructions on a cover page).
+function boxBottom(ink, width, y) {
+  let x = 0;
+  const on = (px, py) => { for (let d = -2; d <= 2; d++) if (ink[(py + d) * width + px]) return true; return false; };
+  while (x < width && !on(x, y)) x++;
+  let hits = 0;
+  for (let up = 8; up <= 128; up += 2) {
+    for (let d = 0; d <= 8; d++) if (ink[(y - up) * width + x + d]) { hits++; break; }
+  }
+  return hits > 48;
+}
+
+// Where the questions end: the first long line low on the page that is not the
+// bottom of a box. Later parts of the page (page number, "Space for rough work")
+// are left out.
+function bodyEnd(ink, width, height) {
+  const lines = [];
+  for (const y of ruleRows(ink, width, height).filter(y => y > height * 0.45)) {
+    if (!lines.length || y - lines.at(-1).at(-1) > 6) lines.push([y]); else lines.at(-1).push(y);
+  }
+  const free = lines.find(l => !boxBottom(ink, width, l[0]));
+  return free ? free[0] : Math.round(height * 0.93);
 }
 
 // Everything needed from one page.
 export function readPage(image) {
   const {width, height} = image;
   const ink = inkOf(image);
-  const top = Math.round(height * 0.075);
-  const rules = ruleRows(ink, width, height).filter(y => y > height * 0.45);
-  const bottom = rules.length ? rules[0] : Math.round(height * 0.93);
+  const top = Math.round(height * 0.04);
+  const bottom = bodyEnd(ink, width, height);
   const middle = divider(ink, width, top, bottom);
   const columns = [[0, Math.round(middle.x) - 8], [Math.round(middle.x) + 8, width - 20]].map(([lo, hi]) => {
     const words = wordsIn(ink, width, lo, hi, top, bottom - 6);
-    const {marks, slope} = columnMarks(words);
+    const {marks, slope} = columnMarks(words, Math.round(height * 0.075));
     return {
       slope,
       marks: marks.map(b => b[1] / height),
