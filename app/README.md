@@ -8,7 +8,7 @@ Each question is shown as an image cut from your PDF, so diagrams and equations 
 
 | | Offline app | Codespace app |
 |---|---|---|
-| Open it | https://madmax973.github.io/Pdf-to-Cbt/ | Run it yourself (below) |
+| Open it | https://ubaidsomehow.github.io/Question-paper-to-interactive-tests/ | Run it yourself (below) |
 | Needs a server | No | Yes |
 | Internet | Only for the first visit and updates | Always, in Codespaces |
 | Papers and results | In that browser, on that device | In `backend/data/` |
@@ -43,9 +43,8 @@ The offline app works out the layout by itself. There is nothing to choose.
 | Printed key: a list such as `1. (2)` | Yes | No |
 | Answer key in a separate PDF | Yes | No |
 | Setting subjects when a paper has no subject headings | Yes | No |
-| Scanned or photographed pages (you check where each question starts) | Yes | No |
 
-Neither version reads text from pictures (no OCR), so a scanned answer key must be typed in, and questions cut from a scan have no extracted text or options. Neither supports options labelled `(A)`, or bonus and double answers (those questions are left unscored). PDFs need selectable text and must be 100 MB or smaller. Options are `(1)` to `(4)`. Subject headings read: Physics, Chemistry, Biology, Botany, Zoology.
+Neither version supports scanned or photographed papers or keys (no OCR), options labelled `(A)`, or bonus and double answers (those questions are left unscored). PDFs need selectable text and must be 100 MB or smaller. Options are `(1)` to `(4)`. Subject headings read: Physics, Chemistry, Biology, Botany, Zoology.
 
 It has been tried on a small number of papers. **Always compare the question counts and a sample of questions with your paper, and a few answers with the printed key.** The app cannot tell if a separate key file belongs to a different test with the same number of questions. The extracted text can miss equations; the images are what count.
 
@@ -123,7 +122,3 @@ The screens are shared, but the offline app only changes when it is rebuilt and 
     cd /workspaces/Pdf-to-Cbt/app/frontend && npm install && npm install --no-save esbuild && node build-offline.mjs
 
 The extraction, test and scoring rules exist twice (Python in `backend/app/`, JavaScript in `src/offline/`). A change to a rule both versions have must be made in both. Two-column papers, list-style keys, separate key files and subjects by range exist only in `src/offline/`.
-
-### Scanned papers (offline app)
-
-If a PDF has no text, the app looks at each page picture and guesses where every question starts (a number sticking out at the left of the lines). It cannot be sure, so you go through the pages, tap to add or remove red marks, then cut. Pick "Left column only" when the right column is a translation. Questions are numbered in the order of the marks, so a missed or extra mark shifts the later numbers. Crooked photos are straightened at the cut edges. Subjects can be set by number range afterwards.
