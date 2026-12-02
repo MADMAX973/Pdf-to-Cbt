@@ -1,7 +1,7 @@
 // Stands in for the Python backend in the offline app. The screens call api()
 // with the same addresses; here the work is done on this device and kept in the
 // browser's own database. Mirrors backend/app/{main,attempts,answerkey}.py.
-import {extractPaper, findAnswerTable, previewPages} from './reader.js';
+import {cutScan, extractPaper, findAnswerTable, previewPages, scanPaper} from './reader.js';
 
 export const API = '';
 // Screens show the features that exist only in this version.
@@ -167,6 +167,17 @@ async function extract(id, lastPage) {
     }));
     const result = {questions, scanned_pages: found.scanned, count: questions.length, last_page: lastPage,
       layout: found.layout, reason: found.reason || null};
+    if (result.reason === 'scanned') {
+      // No text to read: guess the question starts from the pictures; the user checks them.
+      const scan = await scanPaper(pdf, lastPage);
+      await locked(async () => {
+        const latest = await loadPaper(id);
+        latest.scan = scan;
+        await put('papers', latest);
+      });
+      await removeFiles(folder);
+      return {...result, scan};
+    }
     if (!result.count) {
       await removeFiles(folder);
       return result;
@@ -185,6 +196,50 @@ async function extract(id, lastPage) {
     fail(422, x?.name === 'QuotaExceededError'
       ? 'Not enough storage on this device. Delete old papers and try again.'
       : `Could not extract questions: ${x?.message || x}`);
+  }
+}
+
+// Cuts a scanned paper at the marks the user has checked.
+async function cutPaper(id, {columns, marks}) {
+  const record = await loadPaper(id);
+  if (!record.scan) fail(400, 'Find the question starts first.');
+  const valid = Array.isArray(marks) && marks.every(m => Number.isInteger(m.page) && m.page >= 1
+    && m.page <= record.scan.pages.length && (m.column === 0 || m.column === 1) && m.y >= 0 && m.y <= 1);
+  if (!valid || (columns !== 'left' && columns !== 'two')) fail(400, 'The marks are not valid.');
+  const scan = {...record.scan, columns, marks};
+  if (!marks.some(m => columns === 'two' || m.column === 0)) fail(400, 'Mark at least one question first.');
+  const pdf = await get('files', `${id}/pdf`) || fail(404, 'The PDF is missing. Please upload it again.');
+  const folder = `${id}/q/${Date.now()}/`;
+  const made = [];
+  try {
+    await cutScan(pdf, scan, async (number, blobs, segments) => {
+      const keys = blobs.map((_, i) => `${folder}${number}-${i + 1}`);
+      for (let i = 0; i < blobs.length; i++) await put('files', blobs[i], keys[i]);
+      made.push({number, keys, segments});
+    });
+    made.sort((a, b) => a.number - b.number);
+    const questions = made.map(m => ({
+      id: m.number, printed_number: m.number, subject: 'Unknown', text: '', options: [], has_picture: false,
+      segments: m.segments, problems: [], needs_review: false, possible_duplicate_of: null,
+      images: m.keys, removed: false, edited: false,
+    }));
+    const result = {questions, scanned_pages: [], count: questions.length, last_page: null,
+      layout: 'scanned pages, cut at marks you checked', reason: null};
+    await locked(async () => {
+      const latest = await loadPaper(id);
+      latest.result = result;
+      latest.scan = scan;
+      await put('papers', latest);
+    });
+    await removeFiles(`${id}/q/`, folder);
+    await deleteAttempts(id);
+    return (await viewPaper({...record, result, scan})).result;
+  } catch (x) {
+    await removeFiles(folder).catch(() => {});
+    if (x instanceof Failure) throw x;
+    fail(422, x?.name === 'QuotaExceededError'
+      ? 'Not enough storage on this device. Delete old papers and try again.'
+      : `Could not cut the questions: ${x?.message || x}`);
   }
 }
 
@@ -428,6 +483,7 @@ const ROUTES = [
   ['GET', /^\/api\/papers\/(\w+)\/key$/, async ([id]) => ({key: keyOf(await loadPaper(id))})],
   ['POST', /^\/api\/papers\/(\w+)\/key$/, ([id], body) => saveKey(id, body.key)],
   ['POST', /^\/api\/papers\/(\w+)\/key\/read$/, ([id], body) => readKeyFromPdf(id, body?.get('file'))],
+  ['POST', /^\/api\/papers\/(\w+)\/scan$/, ([id], body) => cutPaper(id, body)],
   ['POST', /^\/api\/papers\/(\w+)\/subjects$/, ([id], body) => setSubjects(id, body)],
   ['GET', /^\/api\/attempts\/(\w+)$/, ([id]) => getAttempt(id)],
   ['DELETE', /^\/api\/attempts\/(\w+)$/, ([id]) => discard(id)],

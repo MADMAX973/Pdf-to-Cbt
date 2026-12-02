@@ -43,8 +43,9 @@ The offline app works out the layout by itself. There is nothing to choose.
 | Printed key: a list such as `1. (2)` | Yes | No |
 | Answer key in a separate PDF | Yes | No |
 | Setting subjects when a paper has no subject headings | Yes | No |
+| Scanned or photographed pages (you check where each question starts) | Yes | No |
 
-Neither version supports scanned or photographed papers or keys (no OCR), options labelled `(A)`, or bonus and double answers (those questions are left unscored). PDFs need selectable text and must be 100 MB or smaller. Options are `(1)` to `(4)`. Subject headings read: Physics, Chemistry, Biology, Botany, Zoology.
+Neither version reads text from pictures (no OCR), so a scanned answer key must be typed in, and questions cut from a scan have no extracted text or options. Neither supports options labelled `(A)`, or bonus and double answers (those questions are left unscored). PDFs need selectable text and must be 100 MB or smaller. Options are `(1)` to `(4)`. Subject headings read: Physics, Chemistry, Biology, Botany, Zoology.
 
 It has been tried on a small number of papers. **Always compare the question counts and a sample of questions with your paper, and a few answers with the printed key.** The app cannot tell if a separate key file belongs to a different test with the same number of questions. The extracted text can miss equations; the images are what count.
 
@@ -63,3 +64,7 @@ Turn question-paper PDFs into on-screen mock tests.
 **Use it:** https://madmax973.github.io/Pdf-to-Cbt/ (phone or PC; works offline after the first visit).
 
 The code is in [`app/`](app/); `docs/` is the built offline website/app. See the [README](app/README.md).
+
+### Scanned papers (offline app)
+
+If a PDF has no text, the app looks at each page picture and guesses where every question starts (a number sticking out at the left of the lines). It cannot be sure, so you go through the pages, tap to add or remove red marks, then cut. Pick "Left column only" when the right column is a translation. Questions are numbered in the order of the marks, so a missed or extra mark shifts the later numbers. Crooked photos are straightened at the cut edges. Subjects can be set by number range afterwards.

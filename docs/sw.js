@@ -1,6 +1,6 @@
 // Saves the app's own files so it opens without internet. PDFs are never cached.
 // The name changes whenever a file changes, which replaces the old copy.
-const CACHE = 'pdf-cbt-7e71bef2b4';
+const CACHE = 'pdf-cbt-03e1912bd6';
 const FILES = [
  "./",
  "app.css",

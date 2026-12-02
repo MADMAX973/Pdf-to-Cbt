@@ -169,6 +169,68 @@ function Subjects({paperId, total, onChange}) {
   </form>;
 }
 
+// For scanned papers: the app guesses where each question starts; the user fixes the guesses.
+function Marks({paperId, scan, pages, onDone}) {
+  const [columns, setColumns] = useState(scan.columns);
+  const [marks, setMarks] = useState(scan.marks);
+  const [index, setIndex] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const shown = m => columns === 'two' || m.column === 0;
+  const order = marks.filter(shown).sort((a, b) => a.page - b.page || a.column - b.column || a.y - b.y);
+  const here = order.filter(m => m.page === index + 1);
+  const mid = scan.pages[index].mid;
+
+  function tap(e) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const y = (e.clientY - box.top) / box.height, x = (e.clientX - box.left) / box.width;
+    const column = x < mid ? 0 : 1;
+    if (columns === 'left' && column === 1) return;
+    const near = here.find(m => m.column === column && Math.abs(m.y + 0.007 - y) < 0.015);
+    setMarks(near ? marks.filter(m => m !== near) : [...marks, {page: index + 1, column, y: Math.max(0, y - 0.007)}]);
+  }
+
+  async function cut() {
+    setBusy(true);
+    setError('');
+    try {
+      onDone(await api(`/api/papers/${paperId}/scan`, sendJson({columns, marks}), 'Could not cut the questions'));
+    } catch (x) {
+      setError(x.message);
+      setBusy(false);
+    }
+  }
+
+  return <section className="testPanel marks">
+    <h3>Check where each question starts</h3>
+    <p className="hint">This paper is a scan, so the app guessed the red marks from the picture. Tap beside a question number to add a mark; tap a mark to remove it. Numbers follow the order of the marks, so a missed or extra mark shifts the later ones. Go through every page.</p>
+    <div className="tabs">
+      <button className={columns === 'left' ? 'active' : ''} onClick={() => setColumns('left')}>Left column only</button>
+      <button className={columns === 'two' ? 'active' : ''} onClick={() => setColumns('two')}>Both columns</button>
+    </div>
+    <p className="hint">{columns === 'left' ? 'Use "Left column only" when the right column is a translation of the left.' : 'Both columns are read, left one first.'}</p>
+    <div className="viewerHead">
+      <b>Page {index + 1} of {pages.length}</b>
+      <small>{here.length} marks here · {order.length} in total</small>
+    </div>
+    <div className="markPage" onClick={tap}>
+      <img src={API + pages[index].image_url} alt={'Page ' + (index + 1)} draggable="false"/>
+      <i className="markMid" style={{left: mid * 100 + '%'}}/>
+      {here.map(m => <b key={m.column + '-' + m.y} className="markLine"
+        style={{top: m.y * 100 + '%', left: m.column ? mid * 100 + '%' : 0, width: (m.column ? 1 - mid : mid) * 100 + '%'}}>
+        <span>{order.indexOf(m) + 1}</span></b>)}
+    </div>
+    <div className="nav">
+      <button className="btn" disabled={index === 0} onClick={() => setIndex(index - 1)}>Previous page</button>
+      <button className="btn" disabled={index === pages.length - 1} onClick={() => setIndex(index + 1)}>Next page</button>
+    </div>
+    <button className="btn cut" disabled={busy || !order.length} onClick={cut}>
+      {busy ? 'Cutting…' : `Cut ${order.length} questions`}
+    </button>
+    {error && <div className="error">{error}</div>}
+  </section>;
+}
+
 function SavedPapers({papers, onOpen, onDelete}) {
   return <section className="saved">
     <h3>Saved papers</h3>
@@ -209,6 +271,7 @@ function App() {
   const [unfinished, setUnfinished] = useState(false);
   const [keyCount, setKeyCount] = useState(0);
   const [keyVersion, setKeyVersion] = useState(0);
+  const [scan, setScan] = useState(null);
 
   const onAttempts = rows => {
     setAttemptCount(rows.length);
@@ -242,6 +305,7 @@ function App() {
     setUnfinished(false);
     setKeyCount(0);
     setIdx(0);
+    setScan(record.result ? null : record.scan || null);
     setLastPage(record.result?.last_page ?? '');
     setView(record.result ? 'questions' : 'pages');
     setRun(n => n + 1);
@@ -323,6 +387,7 @@ function App() {
     const query = lastPage ? '?last_page=' + encodeURIComponent(lastPage) : '';
     try {
       const found = await api(`/api/papers/${paper.paper_id}/extract${query}`, {method: 'POST'}, 'Extraction failed');
+      setScan(found.scan || null);
       if (found.count) {
         setResult(found);
         setAttemptCount(0);
@@ -402,12 +467,15 @@ function App() {
         Pages with no text were skipped (scanned pages are not supported yet): {scanned.join(', ')}
       </p>}
       {emptyRun && <p className="notice">
-        {emptyRun.reason === 'scanned'
+        {emptyRun.scan ? 'This PDF is a scan (pictures of pages), so there is no text to read. Check the question starts below.'
+          : emptyRun.reason === 'scanned'
           ? 'This PDF is a scan (pictures of pages). Scanned papers are not supported yet, so nothing was changed.'
           : 'No questions found, so nothing was changed. Supported: options "(1)" to "(4)" with questions numbered "1)" in one column'
             + (OFFLINE ? ', or "1." in two columns.' : '.')}
       </p>}
 
+      {OFFLINE && scan && !result && !extracting && <Marks key={'marks' + run} paperId={paper.paper_id} scan={scan} pages={paper.pages}
+        onDone={next => { setResult(next); setScan(null); setAttemptCount(0); setUnfinished(false); setKeyCount(0); setRun(n => n + 1); setView('questions'); }}/>}
       {OFFLINE && result && !extracting && result.questions.some(q => q.subject === 'Unknown') &&
         <Subjects key={'subjects' + run} paperId={paper.paper_id} total={result.questions.length}
           onChange={next => { setResult(next); setRun(n => n + 1); }}/>}

@@ -109,3 +109,11 @@
 @media(max-width:700px){.shell{padding-left:10px;padding-right:10px}.viewer,.testPanel{padding-left:8px;padding-right:8px}}
 .stack.zoomed{width:180%}
 .actions label.btn{font-size:13px;display:flex;align-items:center;justify-content:center}
+
+/* Checking marks on a scanned paper */
+.markPage{position:relative;border:1px solid #e1e6ef;border-radius:8px;overflow:hidden;cursor:crosshair;touch-action:manipulation;margin-bottom:12px}
+.markPage img{display:block;width:100%;height:auto;user-select:none}
+.markMid{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #3b6fd4;pointer-events:none}
+.markLine{position:absolute;height:0;border-top:2px solid #e03131;pointer-events:none;font-weight:400}
+.markLine span{position:absolute;left:2px;top:-17px;background:#e03131;color:white;font:600 11px 'DM Sans',sans-serif;padding:1px 5px;border-radius:4px}
+.marks .cut{width:100%;margin-top:12px}

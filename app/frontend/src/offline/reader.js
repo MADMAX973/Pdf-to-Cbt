@@ -2,6 +2,7 @@
 // the question images.
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {extractQuestions, groupLines, readKey} from './extractor.js';
+import {cutQuestions, proposeMarks, readPage} from './scan.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -222,4 +223,97 @@ export function extractPaper(file, lastPage, save) {
     sheet.width = sheet.height = 0;
     return result;
   });
+}
+
+// ---- scanned papers --------------------------------------------------------
+
+const SCAN_WIDTH = 1600;
+
+// Looks at each page picture and guesses where the questions start.
+export function scanPaper(file, lastPage) {
+  return withDocument(file, async doc => {
+    const pages = [], sheet = newCanvas(1, 1);
+    for (let number = 1; number <= Math.min(lastPage || doc.numPages, doc.numPages); number++) {
+      const page = await doc.getPage(number);
+      await renderPage(page, SCAN_WIDTH / page.getViewport({scale: 1}).width, sheet);
+      const rgba = sheet.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, sheet.width, sheet.height).data;
+      const data = new Uint8Array(sheet.width * sheet.height);
+      for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4] * 0.299 + rgba[i * 4 + 1] * 0.587 + rgba[i * 4 + 2] * 0.114;
+      pages.push(readPage({data, width: sheet.width, height: sheet.height}));
+      page.cleanup();
+    }
+    sheet.width = sheet.height = 0;
+    return proposeMarks(pages);
+  });
+}
+
+// Cuts the checked marks into question images. Calls save(number, blobs) for each.
+export function cutScan(file, scan, save) {
+  return withDocument(file, async doc => {
+    const cuts = cutQuestions(scan);
+    const parts = new Map(), done = new Map();
+    cuts.forEach((list, n) => list.forEach((part, i) => {
+      if (!parts.has(part.page)) parts.set(part.page, []);
+      parts.get(part.page).push({n, i, box: part.box, tilt: part.tilt});
+    }));
+    const sheet = newCanvas(1, 1), kept = [];
+    for (const number of [...parts.keys()].sort((a, b) => a - b)) {
+      const page = await doc.getPage(number);
+      await renderPage(page, ZOOM * 1.4, sheet);
+      for (const {n, i, box, tilt} of parts.get(number)) {
+        const x0 = Math.round(box[0] * sheet.width), x1 = Math.round(box[2] * sheet.width);
+        const y0 = Math.round(box[1] * sheet.height), y1 = Math.round(box[3] * sheet.height);
+        // A crooked page: the top and bottom edges slope with the text lines.
+        const rise = Math.round(tilt * (x1 - x0)), low = Math.min(0, rise), high = Math.max(0, rise);
+        const crop = newCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0 + high - low));
+        const context = crop.getContext('2d', {willReadFrequently: true});
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, crop.width, crop.height);
+        context.save();
+        context.beginPath();
+        const w = crop.width, top = -low, bottom = y1 - y0 - low;
+        context.moveTo(0, top);
+        context.lineTo(w, top + rise);
+        context.lineTo(w, bottom + rise);
+        context.lineTo(0, bottom);
+        context.closePath();
+        context.clip();
+        context.drawImage(sheet, -x0, -(y0 + low));
+        context.restore();
+        if (!done.has(n)) done.set(n, []);
+        done.get(n)[i] = {crop, page: number, box};
+        if (done.get(n).filter(Boolean).length === cuts[n].length) {
+          const blobs = [], segments = [];
+          for (const {crop: c, page: pg, box: b} of done.get(n)) {
+            const bottom = inkBottom(c);
+            if (bottom === 0 && blobs.length) { c.width = c.height = 0; continue; }  // nothing there
+            const trimmed = newCanvas(c.width, Math.min(c.height, bottom + MARGIN));
+            trimmed.getContext('2d').drawImage(c, 0, 0);
+            blobs.push(await toBlob(trimmed, 'image/png'));
+            segments.push({page: pg, box: b});
+            c.width = c.height = trimmed.width = trimmed.height = 0;
+          }
+          await save(n + 1, blobs, segments);
+          kept.push(n);
+          done.delete(n);
+        }
+      }
+      page.cleanup();
+    }
+    sheet.width = sheet.height = 0;
+    return cuts.length;
+  });
+}
+
+// The y position just below the lowest mark on a canvas.
+function inkBottom(canvas) {
+  const {width, height} = canvas;
+  const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114 < 200) return y + 1;
+    }
+  }
+  return 0;
 }
