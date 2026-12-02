@@ -169,12 +169,25 @@ function Subjects({paperId, total, onChange}) {
   </form>;
 }
 
+// "Page 5 of 24" while a long job runs (sent by the offline reader).
+function useProgress(active) {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (!active) { setText(''); return undefined; }
+    const listen = e => setText(e.detail || '');
+    window.addEventListener('pdf-progress', listen);
+    return () => window.removeEventListener('pdf-progress', listen);
+  }, [active]);
+  return text;
+}
+
 // For scanned papers: the app guesses where each question starts; the user fixes the guesses.
 function Marks({paperId, scan, pages, onDone}) {
   const [columns, setColumns] = useState(scan.columns);
   const [marks, setMarks] = useState(scan.marks);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
+  const progress = useProgress(busy);
   const [error, setError] = useState('');
   const shown = m => columns === 'two' || m.column === 0;
   const order = marks.filter(shown).sort((a, b) => a.page - b.page || a.column - b.column || a.y - b.y);
@@ -225,7 +238,7 @@ function Marks({paperId, scan, pages, onDone}) {
       <button className="btn" disabled={index === pages.length - 1} onClick={() => setIndex(index + 1)}>Next page</button>
     </div>
     <button className="btn cut" disabled={busy || !order.length} onClick={cut}>
-      {busy ? 'Cutting…' : `Cut ${order.length} questions`}
+      {busy ? (progress || 'Cutting…') : `Cut ${order.length} questions`}
     </button>
     {error && <div className="error">{error}</div>}
   </section>;
@@ -261,6 +274,7 @@ function App() {
   const [idx, setIdx] = useState(0);
   const [lastPage, setLastPage] = useState('');
   const [extracting, setExtracting] = useState(false);
+  const progress = useProgress(extracting);
   const [result, setResult] = useState(null);
   const [view, setView] = useState('pages');
   const [run, setRun] = useState(0);
@@ -461,7 +475,7 @@ function App() {
         </label>
         <button className="btn" disabled={extracting}>{extracting ? 'Extracting…' : 'Extract questions'}</button>
       </form>
-      {extracting && <p className="notice">Finding questions and saving their images. This can take a minute.</p>}
+      {extracting && <p className="notice">Finding questions and saving their images. This can take a minute.{progress && <> <b>{progress}</b></>}</p>}
       {error && <div className="error"><AlertCircle size={17}/>{error}</div>}
       {scanned.length > 0 && !emptyRun?.reason && <p className="notice">
         Pages with no text were skipped (scanned pages are not supported yet): {scanned.join(', ')}

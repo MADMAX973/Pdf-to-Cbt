@@ -229,11 +229,18 @@ export function extractPaper(file, lastPage, save) {
 
 const SCAN_WIDTH = 1600;
 
+// Tells the screen how far a long job has got (shown as "Page 5 of 24").
+function say(text) {
+  try { window.dispatchEvent(new CustomEvent('pdf-progress', {detail: text})); } catch { /* not in a page */ }
+}
+
 // Looks at each page picture and guesses where the questions start.
 export function scanPaper(file, lastPage) {
   return withDocument(file, async doc => {
     const pages = [], sheet = newCanvas(1, 1);
-    for (let number = 1; number <= Math.min(lastPage || doc.numPages, doc.numPages); number++) {
+    const total = Math.min(lastPage || doc.numPages, doc.numPages);
+    for (let number = 1; number <= total; number++) {
+      say(`Looking at page ${number} of ${total}`);
       const page = await doc.getPage(number);
       await renderPage(page, SCAN_WIDTH / page.getViewport({scale: 1}).width, sheet);
       const rgba = sheet.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, sheet.width, sheet.height).data;
@@ -243,6 +250,7 @@ export function scanPaper(file, lastPage) {
       page.cleanup();
     }
     sheet.width = sheet.height = 0;
+    say('');
     return proposeMarks(pages);
   });
 }
@@ -257,7 +265,9 @@ export function cutScan(file, scan, save) {
       parts.get(part.page).push({n, i, ...part});
     }));
     const sheet = newCanvas(1, 1);
-    for (const number of [...parts.keys()].sort((a, b) => a - b)) {
+    const numbers = [...parts.keys()].sort((a, b) => a - b);
+    for (const number of numbers) {
+      say(`Cutting page ${numbers.indexOf(number) + 1} of ${numbers.length}`);
       const page = await doc.getPage(number);
       await renderPage(page, ZOOM * 1.4, sheet);
       const {width, height} = sheet;
@@ -309,6 +319,7 @@ export function cutScan(file, scan, save) {
       page.cleanup();
     }
     sheet.width = sheet.height = 0;
+    say('');
     return cuts.length;
   });
 }
