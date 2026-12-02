@@ -39,6 +39,16 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Use the app icon
+        run: |
+          cp -r android-app/icons/* android-app/android/app/src/main/res/
+          cat > android-app/android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#192F5D</color>
+          </resources>
+          XML
+
       - name: Build the debug APK
         working-directory: android-app/android
         run: ./gradlew assembleDebug

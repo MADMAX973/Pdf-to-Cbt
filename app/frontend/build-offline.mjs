@@ -37,7 +37,7 @@ writeFileSync(path.join(out, 'index.html'), `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#192f5d">
-<title>PDF to CBT</title>
+<title>PDF to Mock Test</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">

@@ -1,6 +1,6 @@
 {
-  "name": "PDF to CBT",
-  "short_name": "PDF to CBT",
+  "name": "PDF to Mock Test",
+  "short_name": "PDF to Mock Test",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

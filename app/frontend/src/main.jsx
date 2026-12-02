@@ -418,7 +418,7 @@ function App() {
     <header>
       <div className="brand">
         <div className="logo"><BookOpen/></div>
-        <div><b>PDF to CBT</b><small>Question paper to mock test</small></div>
+        <div><b>PDF to Mock Test</b><small>Question paper to mock test</small></div>
       </div>
       <span className="pill">FREE</span>
     </header>

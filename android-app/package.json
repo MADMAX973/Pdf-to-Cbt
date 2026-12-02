@@ -2,7 +2,7 @@
   "name": "pdf-to-cbt-android",
   "private": true,
   "version": "1.0.0",
-  "description": "Android wrapper around the offline PDF to CBT app in ../docs",
+  "description": "Android wrapper around the offline PDF to Mock Test app in ../docs",
   "dependencies": {
     "@capacitor/android": "^8.0.0",
     "@capacitor/core": "^8.0.0"
