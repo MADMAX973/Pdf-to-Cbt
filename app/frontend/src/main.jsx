@@ -513,7 +513,10 @@ function App() {
       <div><b>02</b><strong>Verify questions</strong><small>Extract and correct</small></div>
       <div><b>03</b><strong>Take CBT</strong><small>Practice or exam mode</small></div>
     </div>}
-    <footer>Always check extracted questions against the original paper.</footer>
+    <footer>
+      Always check extracted questions against the original paper.
+      <br/>Made by Ubaid · <a href="https://github.com/MADMAX973" target="_blank" rel="noopener noreferrer">github.com/MADMAX973</a>
+    </footer>
   </main>;
 }
 

@@ -1,0 +1,50 @@
+# Builds a test APK of the offline app. Run it by hand: Actions tab > Build Android APK > Run workflow.
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The app's own files are bundled inside the APK, so the service worker
+      # (which only exists to cache them for the browser) is not needed.
+      - name: Copy the app into the Android project
+        run: |
+          rm -rf android-app/www
+          cp -r docs android-app/www
+          rm -f android-app/www/sw.js
+          echo "document.getElementById('offline')?.remove();" > android-app/www/setup.js
+
+      - name: Create the Android project
+        working-directory: android-app
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Build the debug APK
+        working-directory: android-app/android
+        run: ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-to-cbt-debug-apk
+          path: android-app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
