@@ -515,7 +515,7 @@ function App() {
     </div>}
     <footer>
       Always check extracted questions against the original paper.
-      <br/>Made by Ubaid · <a href="https://github.com/MADMAX973" target="_blank" rel="noopener noreferrer">github.com/MADMAX973</a>
+      <br/>Made by Ubaid · <a href="https://github.com/ubaidsomehow" target="_blank" rel="noopener noreferrer">github.com/ubaidsomehow</a>
     </footer>
   </main>;
 }
