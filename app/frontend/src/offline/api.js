@@ -26,13 +26,16 @@ let database;
 function open() {
   database ||= new Promise((resolve, reject) => {
     const request = indexedDB.open('pdf-cbt', 1);
+    // If the browser's storage is stuck, say so instead of waiting for ever.
+    const stuck = setTimeout(() => { database = null; reject(Error('The saved-papers storage did not open. Close other tabs of this app, then try again.')); }, 15000);
+    request.onblocked = () => { clearTimeout(stuck); database = null; reject(Error('The saved-papers storage is busy. Close other tabs of this app, then try again.')); };
     request.onupgradeneeded = () => {
       request.result.createObjectStore('papers', {keyPath: 'paper_id'});
       request.result.createObjectStore('attempts', {keyPath: 'attempt_id'});
       request.result.createObjectStore('files');
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => { database = null; reject(request.error); };
+    request.onsuccess = () => { clearTimeout(stuck); resolve(request.result); };
+    request.onerror = () => { clearTimeout(stuck); database = null; reject(request.error); };
   });
   return database;
 }

@@ -102,8 +102,17 @@ function inkRight(canvas) {
   return 0;
 }
 
-const toBlob = (canvas, type, quality) => new Promise((resolve, reject) =>
-  canvas.toBlob(b => b ? resolve(b) : reject(Error('Could not save an image (low memory?)')), type, quality));
+// Gives up with a message instead of waiting for ever (a phone short of memory can
+// leave a drawing or a save unfinished without any error).
+function within(seconds, promise, message) {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(Error(message)), seconds * 1000); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+const toBlob = (canvas, type, quality) => within(30, new Promise((resolve, reject) =>
+  canvas.toBlob(b => b ? resolve(b) : reject(Error('Could not save an image (low memory?)')), type, quality)),
+  'Saving a page image took too long. The device may be low on memory.');
 
 function newCanvas(width, height) {
   const canvas = document.createElement('canvas');
@@ -129,7 +138,13 @@ async function renderPage(page, scale, sheet) {
   const viewport = page.getViewport({scale});
   sheet.width = Math.ceil(viewport.width);
   sheet.height = Math.ceil(viewport.height);
-  await page.render({canvas: sheet, viewport, background: '#ffffff'}).promise;
+  const job = page.render({canvas: sheet, viewport, background: '#ffffff'});
+  try {
+    await within(60, job.promise, 'Drawing a page took too long. The device may be low on memory.');
+  } catch (x) {
+    job.cancel();
+    throw x;
+  }
 }
 
 // Used on upload: one preview image per page.
@@ -137,6 +152,7 @@ export function previewPages(file, save) {
   return withDocument(file, async doc => {
     const pages = [], sheet = newCanvas(1, 1);
     for (let number = 1; number <= doc.numPages; number++) {
+      say(`Page ${number} of ${doc.numPages}`);
       const page = await doc.getPage(number);
       await renderPage(page, PREVIEW, sheet);
       await save(number, await toBlob(sheet, 'image/jpeg', 0.85));
@@ -150,6 +166,7 @@ export function previewPages(file, save) {
       page.cleanup();
     }
     sheet.width = sheet.height = 0;
+    say('');
     return pages;
   });
 }

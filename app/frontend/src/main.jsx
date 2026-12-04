@@ -270,6 +270,7 @@ function remember(paperId) {
 function App() {
   const [paper, setPaper] = useState(null);
   const [busy, setBusy] = useState(false);
+  const uploadProgress = useProgress(busy);
   const [error, setError] = useState('');
   const [idx, setIdx] = useState(0);
   const [lastPage, setLastPage] = useState('');
@@ -455,7 +456,7 @@ function App() {
     {!paper && !busy && saved.length > 0 && <SavedPapers papers={saved} onOpen={openPaper} onDelete={deletePaper}/>}
 
     {error && !paper && <div className="error"><AlertCircle size={17}/>{error}</div>}
-    {busy && <p className="notice">Rendering PDF pages…</p>}
+    {busy && <p className="notice">Rendering PDF pages…{uploadProgress && <> <b>{uploadProgress}</b></>}</p>}
 
     {paper && <>
       <button className="plain back" onClick={close} disabled={extracting}>← All papers</button>

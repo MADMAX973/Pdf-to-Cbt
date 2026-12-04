@@ -213,7 +213,7 @@ function numberMarks(ink, width, lo, hi, top, bottom, starts = []) {
     const tall = digits.map(d => d[3] - d[1]);
     if (Math.max(...tall) > Math.min(...tall) * 1.12) continue;
     // Nothing else before it on the line, and text right after it.
-    if (all.some(f => !digits.includes(f) && f !== dot && f[2] <= group[0] && group[0] - f[2] <= 20 && f[3] - f[1] >= (group[3] - group[1]) * 0.5 && overlaps(f, group))) continue;
+    if (all.some(f => !digits.includes(f) && f !== dot && f[2] <= group[0] && group[0] - f[2] <= 12 && f[3] - f[1] >= (group[3] - group[1]) * 0.5 && overlaps(f, group))) continue;
     if (!all.some(g => g !== dot && g[0] >= dot[2] && g[0] - dot[2] <= 45 && overlaps(g, group))) continue;
     found.push([group[0] + lo, group[1] + top, group[2] + lo, group[3] + top]);
   }
@@ -224,7 +224,7 @@ function numberMarks(ink, width, lo, hi, top, bottom, starts = []) {
   for (let t = -25; t <= 25; t++) {
     const slope = t / 500, offsets = found.map(b => b[0] - slope * centre(b));
     for (const value of offsets) {
-      const near = offsets.filter(o => Math.abs(o - value) < 12);
+      const near = offsets.filter(o => Math.abs(o - value) < 7);
       const middle = median(near);
       const spread = near.reduce((sum, o) => sum + Math.abs(o - middle), 0);
       if (!best || near.length > best.count || (near.length === best.count && spread < best.spread - 1e-9)) {
@@ -232,14 +232,14 @@ function numberMarks(ink, width, lo, hi, top, bottom, starts = []) {
       }
     }
   }
-  const onLine = found.filter(b => Math.abs(b[0] - best.slope * centre(b) - best.offset) < 14);
+  const onLine = found.filter(b => Math.abs(b[0] - best.slope * centre(b) - best.offset) < 9);
   const size = median(onLine.map(b => b[3] - b[1]));
   // One or two stray hits are more likely a formula than the numbering.
   if (onLine.length < 3) return [];
   // The numbers are the leftmost thing on their lines: if many lines of text start
   // further left, these are not the numbering (e.g. a formula's denominator).
   const outside = starts.filter(f => f[0] < best.slope * centre(f) + best.offset - 9).length;
-  if (starts.length && outside > starts.length * 0.2) return [];
+  if (starts.length && outside > starts.length * 0.5) return [];
   return onLine.filter(b => onLine.length < 5 || Math.abs(b[3] - b[1] - size) <= size * 0.2).sort((a, b) => a[1] - b[1]);
 }
 
@@ -278,25 +278,31 @@ export function readPage(image) {
   const columns = [[0, Math.round(middle.x) - 8], [Math.round(middle.x) + 8, width - 20]].map(([lo, hi]) => {
     const words = wordsIn(ink, width, lo, hi, top, bottom - 6);
     const {marks, slope, first} = columnMarks(words, Math.round(height * 0.075));
-    let numbers = numberMarks(ink, width, Math.max(0, lo - (lo > 0 ? 7 : 0)), hi, top, bottom - 6, first);
-    // If numbers stick out at one place and the others sit somewhere else, the
-    // ones in the line are most likely a list inside the question, not the numbering.
-    if (marks.length >= 2 && numbers.length) {
-      const edge = values => median(values);
-      const off = edge(marks.map(b => b[2])), inLine = edge(numbers.map(b => b[2]));
-      if (Math.abs(off - inLine) > 25 && numbers.length < marks.length * 3) numbers = [];
-    }
+    const numbers = numberMarks(ink, width, Math.max(0, lo - (lo > 0 ? 7 : 0)), hi, top, bottom - 6, first);
     return {
       slope,
-      // Numbers that stick out, plus numbers set in the line, each counted once.
-      marks: [...marks, ...numbers.filter((n, i) => !marks.some(m => Math.abs(m[1] - n[1]) < 25) && !(i && Math.abs(numbers[i - 1][1] - n[1]) < 25))]
-        .sort((p, q) => p[1] - q[1]).map(b => b[1] / height),
       numbers: numbers.map(b => b[1] / height),
       hang: marks.map(b => b[1] / height),
+      marks: marks.map(b => b[1] / height),
       lines: [...new Set(words.map(b => b[1]))].sort((a, b) => a - b).map(y => y / height),
     };
   });
   return {top: top / height, bottom: bottom / height, mid: middle.x / width, strength: middle.strength, columns};
+}
+
+// Two kinds of question numbers: ones that stick out to the left of the text, and
+// ones set in the line ("100.In the dicot..."). A paper uses one kind. The
+// second kind is believed only where clearly more of them are found than of the first.
+function chooseMarks(pages) {
+  const count = key => pages.reduce((n, p) => n + p.columns.reduce((m, c) => m + c[key].length, 0), 0);
+  const inLine = count('numbers') > 1.3 * count('hang') && count('numbers') >= 8;
+  for (const page of pages) {
+    for (const c of page.columns) {
+      if (!inLine) c.marks = c.hang;
+      else if (c.numbers.length >= 3) c.marks = c.numbers;
+      else c.marks = [...c.hang, ...c.numbers.filter(n => !c.hang.some(h => Math.abs(h - n) < 0.012))].sort((a, b) => a - b);
+    }
+  }
 }
 
 // A translation printed beside the English starts its questions at the same heights.
@@ -313,6 +319,7 @@ export function guessColumns(pages) {
 
 // Pages whose divider is hard to see (figures break it) use the usual one.
 export function proposeMarks(pages) {
+  chooseMarks(pages);
   const strong = pages.filter(p => p.strength > 0.5);
   const usual = strong.length ? median(strong.map(p => p.mid)) : 0.5;
   const columns = guessColumns(strong.length ? strong : pages);
