@@ -1,9 +1,9 @@
 // Added to the Android app's setup.js by the build workflow.
-// Asks GitHub whether a newer signed APK has been released and, if so, offers it.
+// Asks GitHub whether a newer release than this app's version exists and, if so, offers its APK.
 (() => {
-  const BUILD = __BUILD__;
+  const VERSION = '__VERSION__';
   const LATEST = 'https://api.github.com/repos/ubaidsomehow/Question-paper-to-interactive-tests/releases/latest';
-  try { if (sessionStorage.getItem('update-dismissed') === String(BUILD)) return; } catch { /* storage unavailable */ }
+  try { if (sessionStorage.getItem('update-dismissed') === VERSION) return; } catch { /* storage unavailable */ }
 
   function show(link) {
     const bar = document.createElement('div');
@@ -21,7 +21,7 @@
     later.style.cssText = 'font:inherit;border:0;background:none;color:#cfd8ea;padding:8px';
     later.onclick = () => {
       bar.remove();
-      try { sessionStorage.setItem('update-dismissed', String(BUILD)); } catch { /* storage unavailable */ }
+      try { sessionStorage.setItem('update-dismissed', VERSION); } catch { /* storage unavailable */ }
     };
     const buttons = document.createElement('span');
     buttons.style.cssText = 'display:flex;align-items:center;gap:4px';
@@ -30,12 +30,22 @@
     document.body.append(bar);
   }
 
+  // "v1.0.10" is newer than "1.0.9": compare the numbers part by part.
+  function newer(tag, mine) {
+    const a = String(tag || '').replace(/[^0-9.]/g, '').split('.').filter(Boolean).map(Number);
+    const b = mine.split('.').map(Number);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const x = a[i] || 0, y = b[i] || 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+
   fetch(LATEST, {headers: {Accept: 'application/vnd.github+json'}})
     .then(r => r.ok ? r.json() : null)
     .then(release => {
-      const number = Number(String(release?.tag_name || '').replace(/\D/g, ''));
       const apk = release?.assets?.find(a => a.name.endsWith('.apk'));
-      if (number > BUILD && apk) show(apk.browser_download_url);
+      if (apk && newer(release.tag_name, VERSION)) show(apk.browser_download_url);
     })
     .catch(() => { /* offline or rate-limited: try again next time */ });
 })();

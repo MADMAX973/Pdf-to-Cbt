@@ -4,9 +4,11 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
-
-permissions:
-  contents: write   # to publish the signed APK as a GitHub release
+    inputs:
+      version:
+        description: "Version of this build, e.g. 1.0.2 (use the same number as the release you will create). Leave empty for a test build."
+        required: false
+        default: ""
 
 jobs:
   build:
@@ -27,13 +29,19 @@ jobs:
       # The app's own files are bundled inside the APK, so the service worker
       # (which only exists to cache them for the browser) is not needed.
       - name: Copy the app into the Android project
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           rm -rf android-app/www
           cp -r docs android-app/www
           rm -f android-app/www/sw.js
           echo "document.getElementById('offline')?.remove();" > android-app/www/setup.js
-          # The app asks GitHub whether a newer release exists (see android-app/update-check.js).
-          sed "s/__BUILD__/${{ github.run_number }}/" android-app/update-check.js >> android-app/www/setup.js
+          # With a version number, the app asks GitHub whether a newer release exists
+          # (see android-app/update-check.js). Without one (test builds) it never asks.
+          if [ -n "$VERSION" ]; then
+            echo "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || { echo "Version must look like 1.0.2"; exit 1; }
+            sed "s/__VERSION__/$VERSION/" android-app/update-check.js >> android-app/www/setup.js
+          fi
 
       - name: Create the Android project
         working-directory: android-app
@@ -86,15 +94,3 @@ jobs:
           name: pdf-to-mock-test-signed-apk
           path: android-app/android/app/build/outputs/apk/release/PDF-to-Mock-Test.apk
           if-no-files-found: ignore
-
-      # Publishing the APK as a release is what lets the app notice that an update exists.
-      - name: Publish the signed APK as a release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          APK=android-app/android/app/build/outputs/apk/release/PDF-to-Mock-Test.apk
-          if [ ! -f "$APK" ]; then echo "No signed APK; nothing to publish."; exit 0; fi
-          gh release create "build-${{ github.run_number }}" "$APK" \
-            --title "PDF to Mock Test (build ${{ github.run_number }})" \
-            --notes "Signed Android app. Install it over the previous version; your saved papers stay." \
-            --latest
