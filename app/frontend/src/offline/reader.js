@@ -187,7 +187,9 @@ export function findAnswerTable(file) {
 export function extractPaper(file, lastPage, save) {
   return withDocument(file, async doc => {
     const pages = [];
-    for (let number = 1; number <= Math.min(lastPage || doc.numPages, doc.numPages); number++) {
+    const total = Math.min(lastPage || doc.numPages, doc.numPages);
+    for (let number = 1; number <= total; number++) {
+      say(`Reading page ${number} of ${total}`);
       const page = await doc.getPage(number);
       const viewport = page.getViewport({scale: 1});
       pages.push({
@@ -211,7 +213,9 @@ export function extractPaper(file, lastPage, save) {
       });
     }
     const sheet = newCanvas(1, 1);
-    for (const number of [...parts.keys()].sort((a, b) => a - b)) {
+    const withQuestions = [...parts.keys()].sort((a, b) => a - b);
+    for (const number of withQuestions) {
+      say(`Saving question images: page ${withQuestions.indexOf(number) + 1} of ${withQuestions.length}`);
       const page = await doc.getPage(number);
       await renderPage(page, ZOOM, sheet);
       for (const {q, part} of parts.get(number)) {
@@ -238,6 +242,7 @@ export function extractPaper(file, lastPage, save) {
       page.cleanup();
     }
     sheet.width = sheet.height = 0;
+    say('');
     return result;
   });
 }
