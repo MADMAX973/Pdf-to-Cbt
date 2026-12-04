@@ -115,7 +115,7 @@ const median = values => [...values].sort((a, b) => a - b)[values.length >> 1];
 function columnMarks(words, early = 0) {
   const middle = b => (b[1] + b[3]) / 2;
   const first = words.filter(b => !words.some(o => o !== b && o[0] < b[0] && o[1] - 2 <= middle(b) && middle(b) <= o[3] + 2));
-  if (first.length < 4) return {marks: [], slope: 0};
+  if (first.length < 4) return {marks: [], slope: 0, first};
   // The best line for each slope; most words on it first, then the straightest.
   const models = [];
   for (let s = -25; s <= 25; s++) {
@@ -150,16 +150,97 @@ function columnMarks(words, early = 0) {
   // Usually the left edge of the text. A page with hardly any marks (a cover page
   // whose instructions are set further in) may have another edge; try a few.
   const tried = [];
-  let result = {marks: [], slope: 0};
+  let result = {marks: [], slope: 0, first};
   for (const model of models) {
     if (tried.length && (model.count < 3 || tried.some(t => Math.abs(t.offset - model.offset) < 15))) continue;
     if (tried.length >= 3) break;
     tried.push(model);
     const marks = keepSimilar(marksFor(model));
-    if (marks.length > result.marks.length) result = {marks, slope: model.slope};
+    if (marks.length > result.marks.length) result = {marks, slope: model.slope, first};
     if (result.marks.length >= 3) break;
   }
   return result;
+}
+
+// Question numbers set in the line itself ("100.In the dicot..."): one to three
+// digits, then a full stop, at the very start of a line. Found from the shapes of
+// the letters, so it works whether or not the number sticks out to the left.
+// Returns boxes [x0, y0, x1, y1] around the digits.
+function numberMarks(ink, width, lo, hi, top, bottom, starts = []) {
+  const w = hi - lo, h = bottom - top;
+  if (w < 50 || h < 50) return [];
+  const part = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) part.set(ink.subarray((y + top) * width + lo, (y + top) * width + hi), y * w);
+  // A full stop that touches the last digit is split off as a blob of its own.
+  const all = [];
+  for (const {box, pixels} of blobs(part, w, h)) {
+    const [x0, y0, x1, y1] = box, bw = x1 - x0, bh = y1 - y0;
+    if (bh < 2 || bw < 2 || bw >= 90 || bh >= 60) continue;
+    if (bh >= 11 && bw >= 20 && bw <= 70) {
+      // How far in from the right edge does ink only occur low down?
+      let tail = 0, rows = [];
+      for (let x = x1 - 1; x > x0 + 6; x--) {
+        const ys = pixels.filter(p => p % w === x).map(p => (p - x) / w);
+        if (!ys.length || Math.min(...ys) < y1 - bh * 0.4) break;
+        tail++;
+        rows.push(...ys);
+      }
+      const lift = rows.length ? y1 - Math.min(...rows) : 0;
+      if (tail >= 3 && tail <= 9 && lift >= 3 && lift <= bh * 0.4 && lift <= tail + 3) {
+        all.push([x0, y0, x1 - tail - 1, y1], [x1 - tail, y1 - lift, x1, y1]);
+        continue;
+      }
+    }
+    all.push(box);
+  }
+  const isDot = b => { const bw = b[2] - b[0], bh = b[3] - b[1]; return bw >= 2 && bw <= 10 && bh >= 2 && bh <= 10 && Math.abs(bw - bh) <= 3; };
+  const overlaps = (a, b) => a[1] < b[3] - 3 && a[3] > b[1] + 3;
+  const found = [];
+  for (const dot of all.filter(isDot)) {
+    const digits = [];
+    let edge = dot[0];
+    for (let n = 0; n < 3; n++) {
+      const next = all.filter(e => e !== dot && !digits.includes(e) && e[2] <= edge + 1 && edge - e[2] <= 10
+        && Math.abs(e[3] - dot[3]) <= 5 && e[3] - e[1] >= 11 && e[3] - e[1] <= 45 && e[3] - e[1] >= (dot[3] - dot[1]) * 1.6
+        && (e[2] - e[0]) / (e[3] - e[1]) >= 0.28 && (e[2] - e[0]) / (e[3] - e[1]) <= 2.4)
+        .sort((a, b) => b[2] - a[2])[0];
+      if (!next) break;
+      digits.push(next);
+      edge = next[0];
+    }
+    if (!digits.length) continue;
+    const group = [Math.min(...digits.map(d => d[0])), Math.min(...digits.map(d => d[1])), dot[2], Math.max(...digits.map(d => d[3]))];
+    const tall = digits.map(d => d[3] - d[1]);
+    if (Math.max(...tall) > Math.min(...tall) * 1.12) continue;
+    // Nothing else before it on the line, and text right after it.
+    if (all.some(f => !digits.includes(f) && f !== dot && f[2] <= group[0] && group[0] - f[2] <= 20 && f[3] - f[1] >= (group[3] - group[1]) * 0.5 && overlaps(f, group))) continue;
+    if (!all.some(g => g !== dot && g[0] >= dot[2] && g[0] - dot[2] <= 45 && overlaps(g, group))) continue;
+    found.push([group[0] + lo, group[1] + top, group[2] + lo, group[3] + top]);
+  }
+  if (!found.length) return [];
+  // Numbers all start on one line (which may lean in a crooked scan) and are the same size.
+  const centre = b => (b[1] + b[3]) / 2;
+  let best = null;
+  for (let t = -25; t <= 25; t++) {
+    const slope = t / 500, offsets = found.map(b => b[0] - slope * centre(b));
+    for (const value of offsets) {
+      const near = offsets.filter(o => Math.abs(o - value) < 12);
+      const middle = median(near);
+      const spread = near.reduce((sum, o) => sum + Math.abs(o - middle), 0);
+      if (!best || near.length > best.count || (near.length === best.count && spread < best.spread - 1e-9)) {
+        best = {count: near.length, spread, slope, offset: middle};
+      }
+    }
+  }
+  const onLine = found.filter(b => Math.abs(b[0] - best.slope * centre(b) - best.offset) < 14);
+  const size = median(onLine.map(b => b[3] - b[1]));
+  // One or two stray hits are more likely a formula than the numbering.
+  if (onLine.length < 3) return [];
+  // The numbers are the leftmost thing on their lines: if many lines of text start
+  // further left, these are not the numbering (e.g. a formula's denominator).
+  const outside = starts.filter(f => f[0] < best.slope * centre(f) + best.offset - 9).length;
+  if (starts.length && outside > starts.length * 0.2) return [];
+  return onLine.filter(b => onLine.length < 5 || Math.abs(b[3] - b[1] - size) <= size * 0.2).sort((a, b) => a[1] - b[1]);
 }
 
 // True if a rectangle's side rises from the left end of the line at height y
@@ -196,10 +277,22 @@ export function readPage(image) {
   const middle = divider(ink, width, top, bottom);
   const columns = [[0, Math.round(middle.x) - 8], [Math.round(middle.x) + 8, width - 20]].map(([lo, hi]) => {
     const words = wordsIn(ink, width, lo, hi, top, bottom - 6);
-    const {marks, slope} = columnMarks(words, Math.round(height * 0.075));
+    const {marks, slope, first} = columnMarks(words, Math.round(height * 0.075));
+    let numbers = numberMarks(ink, width, Math.max(0, lo - (lo > 0 ? 7 : 0)), hi, top, bottom - 6, first);
+    // If numbers stick out at one place and the others sit somewhere else, the
+    // ones in the line are most likely a list inside the question, not the numbering.
+    if (marks.length >= 2 && numbers.length) {
+      const edge = values => median(values);
+      const off = edge(marks.map(b => b[2])), inLine = edge(numbers.map(b => b[2]));
+      if (Math.abs(off - inLine) > 25 && numbers.length < marks.length * 3) numbers = [];
+    }
     return {
       slope,
-      marks: marks.map(b => b[1] / height),
+      // Numbers that stick out, plus numbers set in the line, each counted once.
+      marks: [...marks, ...numbers.filter((n, i) => !marks.some(m => Math.abs(m[1] - n[1]) < 25) && !(i && Math.abs(numbers[i - 1][1] - n[1]) < 25))]
+        .sort((p, q) => p[1] - q[1]).map(b => b[1] / height),
+      numbers: numbers.map(b => b[1] / height),
+      hang: marks.map(b => b[1] / height),
       lines: [...new Set(words.map(b => b[1]))].sort((a, b) => a - b).map(y => y / height),
     };
   });

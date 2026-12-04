@@ -5,7 +5,8 @@
 
 const QUESTION = /^(\d{1,3})\)/;
 const OPTION = /^\(([1-4])\)/;
-const DOTTED = /^(\d{1,3})\.$/;
+// "12." and, in some papers, "Q12"
+const DOTTED = /^(?:(\d{1,3})\.|Q(\d{1,3}))$/;
 const SUBJECTS = ['PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'BOTANY', 'ZOOLOGY'];
 const END_HEADINGS = ['ANSWER KEY', 'ANSWER KEYS'];
 const titleCase = s => s[0] + s.slice(1).toLowerCase();
@@ -111,7 +112,7 @@ export function buildQuestions(pages, columns = false) {
       items.push({page: p, box: w.box, kind: 'word', text: w.text});
       for (const [regex, marks] of [[questionPattern, qMarks], [OPTION, oMarks]]) {
         const match = w.text.match(regex);
-        if (match) marks.push({page: p, box: w.box, number: Number(match[1])});
+        if (match) marks.push({page: p, box: w.box, number: Number(match[1] ?? match[2])});
       }
     }
     const pageArea = page.width * page.height;
