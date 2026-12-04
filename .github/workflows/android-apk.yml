@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # to publish the signed APK as a GitHub release
 
 jobs:
   build:
@@ -32,6 +32,8 @@ jobs:
           cp -r docs android-app/www
           rm -f android-app/www/sw.js
           echo "document.getElementById('offline')?.remove();" > android-app/www/setup.js
+          # The app asks GitHub whether a newer release exists (see android-app/update-check.js).
+          sed "s/__BUILD__/${{ github.run_number }}/" android-app/update-check.js >> android-app/www/setup.js
 
       - name: Create the Android project
         working-directory: android-app
@@ -84,3 +86,15 @@ jobs:
           name: pdf-to-mock-test-signed-apk
           path: android-app/android/app/build/outputs/apk/release/PDF-to-Mock-Test.apk
           if-no-files-found: ignore
+
+      # Publishing the APK as a release is what lets the app notice that an update exists.
+      - name: Publish the signed APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=android-app/android/app/build/outputs/apk/release/PDF-to-Mock-Test.apk
+          if [ ! -f "$APK" ]; then echo "No signed APK; nothing to publish."; exit 0; fi
+          gh release create "build-${{ github.run_number }}" "$APK" \
+            --title "PDF to Mock Test (build ${{ github.run_number }})" \
+            --notes "Signed Android app. Install it over the previous version; your saved papers stay." \
+            --latest
