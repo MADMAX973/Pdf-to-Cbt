@@ -206,14 +206,14 @@ const validMarks = (marks, scan) => Array.isArray(marks) && marks.every(m => Num
   && m.page <= scan.pages.length && (m.column === 0 || m.column === 1) && m.y >= 0 && m.y <= 1);
 
 // OCR check of a scanned paper: the number printed beside each given mark (null if none is read).
-async function readNumbers(id, {marks}) {
+async function readNumbers(id, {marks, strips}) {
   const record = await loadPaper(id);
   if (!record.scan) fail(400, 'Find the question starts first.');
   if (!validMarks(marks, record.scan)) fail(400, 'The marks are not valid.');
   const pdf = await get('files', `${id}/pdf`) || fail(404, 'The PDF is missing. Please upload it again.');
   try {
-    const numbers = await readMarkNumbers(pdf, record.scan, marks);
-    return {reads: marks.map((m, i) => ({page: m.page, column: m.column, y: m.y, number: numbers[i]}))};
+    const {numbers, tokens} = await readMarkNumbers(pdf, record.scan, marks, Boolean(strips));
+    return {reads: marks.map((m, i) => ({page: m.page, column: m.column, y: m.y, number: numbers[i]})), tokens};
   } catch (x) {
     if (x instanceof Failure) throw x;
     fail(422, `Could not read the numbers: ${x?.message || x}`);

@@ -128,3 +128,6 @@
 .plain.jump small{color:#707b8e}
 .marks .cut{width:100%;margin-top:12px}
 footer a{color:#66748d}
+
+.markLine.idea{border-top:2px dashed #1a9a4a;background:rgba(26,154,74,.12);pointer-events:none}
+.markLine.idea span{background:#1a9a4a}

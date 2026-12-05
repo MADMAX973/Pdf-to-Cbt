@@ -2,7 +2,7 @@
 // the question images.
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {extractQuestions, groupLines, readKey} from './extractor.js';
-import {closeEngine, readCrop} from './ocr.js';
+import {closeEngine, readCrop, readStrip} from './ocr.js';
 import {lineAt} from '../markcheck.js';
 import {cutQuestions, proposeMarks, readPage} from './scan.js';
 
@@ -304,11 +304,36 @@ function cropBesideMark(sheet, crop, scan, mark, tight) {
   return crop;
 }
 
-// OCR check for scanned papers: the number printed beside each mark, or null if none is read.
-export function readMarkNumbers(file, scan, marks) {
+// The thin strip along the left edge of a column, where the question numbers are, enlarged and made black and white.
+const STRIP_ZOOM = 3, STRIP_BORDER = 30;
+function stripOf(sheet, strip, geometry, column) {
+  const {width, height} = sheet;
+  const reach = [lineAt(geometry, geometry.top), lineAt(geometry, geometry.bottom)];
+  const from = column ? Math.min(...reach) + 0.004 : 0, to = column ? 1 : Math.max(...reach) - 0.004;
+  const x = Math.floor(from * width), y = Math.floor(geometry.top * height);
+  const w = Math.max(1, Math.ceil((from + (to - from) * 0.16) * width) - x), h = Math.max(1, Math.ceil(geometry.bottom * height) - y);
+  strip.width = w * STRIP_ZOOM + 2 * STRIP_BORDER;
+  strip.height = h * STRIP_ZOOM + 2 * STRIP_BORDER;
+  const g = strip.getContext('2d', {willReadFrequently: true});
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, strip.width, strip.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(sheet, x, y, w, h, STRIP_BORDER, STRIP_BORDER, w * STRIP_ZOOM, h * STRIP_ZOOM);
+  const picture = g.getImageData(STRIP_BORDER, STRIP_BORDER, w * STRIP_ZOOM, h * STRIP_ZOOM);
+  const px = picture.data;
+  for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = px[i] > 150 ? 255 : 0;
+  g.putImageData(picture, STRIP_BORDER, STRIP_BORDER);
+  return {strip, to: p => ({x: from + (p.x - STRIP_BORDER) / STRIP_ZOOM / width, y: geometry.top + (p.y - STRIP_BORDER) / STRIP_ZOOM / height})};
+}
+
+// OCR check for scanned papers. Returns the number printed beside each given mark (null if none is
+// read) and, when strips is true, every number OCR can read along the left edge of the columns
+// ({page, column, x, y, n}); marks the detector missed show up there.
+export function readMarkNumbers(file, scan, marks, strips) {
   return withDocument(file, async doc => {
-    const sheet = newCanvas(1, 1), crop = newCanvas(1, 1), numbers = new Array(marks.length).fill(null);
-    const pages = [...new Set(marks.map(m => m.page))].sort((a, b) => a - b);
+    const sheet = newCanvas(1, 1), crop = newCanvas(1, 1), numbers = new Array(marks.length).fill(null), tokens = [];
+    const pages = strips ? scan.pages.map((_, i) => i + 1) : [...new Set(marks.map(m => m.page))].sort((a, b) => a - b);
+    const total = marks.length + (strips ? scan.pages.length * 2 : 0), tooLong = 'Reading a number took too long. Close other apps and try again.';
     let done = 0;
     try {
       say('Loading the OCR files…');
@@ -317,10 +342,16 @@ export function readMarkNumbers(file, scan, marks) {
         await renderPage(page, SCAN_WIDTH / page.getViewport({scale: 1}).width, sheet);
         for (let i = 0; i < marks.length; i++) {
           if (marks[i].page !== number) continue;
-          say(`Reading numbers: ${++done} of ${marks.length}`);
-          const tooLong = 'Reading a number took too long. Close other apps and try again.';
+          say(`Reading numbers: ${++done} of ${total}`);
           numbers[i] = await within(120, readCrop(cropBesideMark(sheet, crop, scan, marks[i], false)), tooLong);
           if (numbers[i] === null) numbers[i] = await within(120, readCrop(cropBesideMark(sheet, crop, scan, marks[i], true)), tooLong);
+        }
+        if (strips) {
+          for (const column of [0, 1]) {
+            say(`Reading numbers: ${++done} of ${total}`);
+            const cut = stripOf(sheet, crop, scan.pages[number - 1], column);
+            for (const t of await within(240, readStrip(cut.strip), tooLong)) tokens.push({page: number, column, n: t.n, ...cut.to(t)});
+          }
         }
         page.cleanup();
       }
@@ -329,7 +360,7 @@ export function readMarkNumbers(file, scan, marks) {
       say('');
       await closeEngine();
     }
-    return numbers;
+    return {numbers, tokens};
   });
 }
 

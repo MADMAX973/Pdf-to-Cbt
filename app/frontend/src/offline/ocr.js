@@ -1,7 +1,7 @@
 // Reads the number beside a question mark with Tesseract (OCR) running on this device.
 // The engine is a separate download (docs/ocr/) used only when the user asks for the
 // check; it is never used to read question text, only the small number beside a mark.
-import {numberIn} from '../markcheck.js';
+import {numberIn, numberToken} from '../markcheck.js';
 
 let pending = null;
 const here = path => new URL(path, document.baseURI).href;
@@ -45,4 +45,23 @@ export async function closeEngine() {
   const job = pending;
   pending = null;
   try { await (await job)?.terminate(); } catch { /* nothing was running */ }
+}
+
+// Reads a tall strip of the left edge of a column and returns the numbers in it with their place in the strip.
+export async function readStrip(canvas) {
+  const worker = await engine();
+  await worker.setParameters({tessedit_pageseg_mode: '11'});
+  try {
+    const {data} = await worker.recognize(canvas, {}, {blocks: true});
+    const found = [];
+    for (const block of data.blocks || []) for (const paragraph of block.paragraphs || []) for (const line of paragraph.lines || []) {
+      for (const word of line.words || []) {
+        const n = numberToken(word.text);
+        if (n !== null) found.push({n, x: word.bbox.x0, y: word.bbox.y0});
+      }
+    }
+    return found;
+  } finally {
+    await worker.setParameters({tessedit_pageseg_mode: '6'});
+  }
 }

@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import {API, OFFLINE, api, sendJson, subjectName} from './api.js';
-import {judge, keyOf, lineAt, withoutDuplicates} from './markcheck.js';
+import {judge, keyOf, lineAt, suggest, withoutDuplicates} from './markcheck.js';
 import {Attempt, TestPanel} from './test.jsx';
 import {KeyPanel} from './key.jsx';
 import './style.css';
@@ -191,6 +191,7 @@ function Marks({paperId, scan, pages, onDone}) {
   const [checking, setChecking] = useState(false);
   const progress = useProgress(busy || checking);
   const [reads, setReads] = useState(() => new Map());
+  const [tokens, setTokens] = useState(null);
   const [error, setError] = useState('');
   const shown = m => columns === 'two' || m.column === 0;
   const order = marks.filter(shown).sort((a, b) => a.page - b.page || a.column - b.column || a.y - b.y);
@@ -198,6 +199,8 @@ function Marks({paperId, scan, pages, onDone}) {
   const page = scan.pages[index];
   const verdict = judge(order, reads);
   const checked = reads.size > 0;
+  const ideas = tokens ? suggest(order, verdict, tokens) : [];
+  const ideasHere = ideas.filter(m => m.page === index + 1);
 
   function tap(e) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -215,15 +218,24 @@ function Marks({paperId, scan, pages, onDone}) {
     setError('');
     try {
       const todo = order.filter(m => !reads.has(keyOf(m)));
-      const got = await api(`/api/papers/${paperId}/ocr`, sendJson({marks: todo}), 'Could not read the numbers');
+      const got = await api(`/api/papers/${paperId}/ocr`, sendJson({marks: todo, strips: !tokens}), 'Could not read the numbers');
       const next = new Map(reads);
       got.reads.forEach(r => next.set(keyOf(r), r.number));
       setReads(next);
+      if (!tokens) setTokens(got.tokens || []);
     } catch (x) {
       setError(x.message);
     } finally {
       setChecking(false);
     }
+  }
+
+  // Adds every mark OCR suggested (numbers it found that no mark covers).
+  function addIdeas() {
+    setMarks([...marks, ...ideas.map(m => ({page: m.page, column: m.column, y: m.y}))]);
+    const next = new Map(reads);
+    ideas.forEach(m => next.set(keyOf(m), m.n));
+    setReads(next);
   }
 
   // Jumps to the next page (after this one, then from the start) that has an orange mark.
@@ -260,6 +272,9 @@ function Marks({paperId, scan, pages, onDone}) {
       <img src={API + pages[index].image_url} alt={'Page ' + (index + 1)} draggable="false"/>
       <svg className="markMid" viewBox="0 0 1 1" preserveAspectRatio="none">
         <line x1={lineAt(page, 0)} y1="0" x2={lineAt(page, 1)} y2="1" vectorEffect="non-scaling-stroke"/></svg>
+      {ideasHere.map(m => <b key={'i' + m.column + m.y} className="markLine idea"
+        style={{top: m.y * 100 + '%', left: m.column ? lineAt(page, m.y) * 100 + '%' : 0,
+          width: (m.column ? 1 - lineAt(page, m.y) : lineAt(page, m.y)) * 100 + '%'}}><span>OCR sees {m.n}</span></b>)}
       {here.map(m => {
         const at = order.indexOf(m), state = verdict.state[at], read = verdict.value[at];
         return <b key={at} className={'markLine' + (state === 'doubtful' ? ' doubt' : '')}
@@ -281,6 +296,8 @@ function Marks({paperId, scan, pages, onDone}) {
         <p>A number was read beside <b>{verdict.confirmed}</b> of {order.length} marks.
           {verdict.doubtful > 0 && <> <b>{verdict.doubtful}</b> are orange ("?"): no number was read there, or it does not fit the marks around it.</>}
           {verdict.twice.length > 0 && <> Read twice: {verdict.twice.join(', ')}.</>}</p>
+        {ideas.length > 0 && <p>OCR also found <b>{ideas.length}</b> question number{ideas.length > 1 ? 's' : ''} with no mark (green dashed lines, on page{new Set(ideas.map(m => m.page)).size > 1 ? 's' : ''} {[...new Set(ideas.map(m => m.page))].join(', ')}).
+          <button className="btn" onClick={addIdeas}>Add the {ideas.length} mark{ideas.length > 1 ? 's' : ''} OCR found</button></p>}
         {verdict.firstOff && <p>The printed numbers first stop matching the marks at mark {verdict.firstOff.at} (it reads {verdict.firstOff.read}, page {verdict.firstOff.page}). An extra or a missing mark is just before it.
           <button className="plain jump" onClick={() => setIndex(verdict.firstOff.page - 1)}>Open page {verdict.firstOff.page}</button></p>}
         {verdict.doubtful > 0 && <button className="btn" onClick={nextDoubtful}>Go to the next page with an orange mark</button>}

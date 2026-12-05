@@ -68,3 +68,39 @@ export function withoutDuplicates(marks) {
   }
   return kept;
 }
+
+// A number found by OCR in the thin strip along the left edge of a column. Question numbers
+// are written "47." (or "47,", "47:", sometimes with the dot lost); option numbers "(1)" start with a bracket.
+export function numberToken(text) {
+  const found = /^[^\w(]{0,2}(\d{1,3})(?:[.,:;]|$)/.exec(String(text || '').trim());
+  return found ? Number(found[1]) : null;
+}
+
+// Marks OCR suggests adding: numbers it read in the strips that no mark covers. Numbers always
+// sit at about the same x in a column, so a candidate must sit where the numbers already
+// confirmed on that page and column sit, and its value must fit between its neighbours.
+// order/verdict: the marks and judge() of them; tokens: [{page, column, x, y, n}].
+export function suggest(order, verdict, tokens) {
+  const where = new Map();
+  order.forEach((m, i) => {
+    if (verdict.state[i] !== 'ok') return;
+    const t = tokens.find(t => t.page === m.page && t.column === m.column && t.n === verdict.value[i] && Math.abs(t.y - m.y) < 0.012);
+    if (t) where.set(`${m.page}-${m.column}`, [...(where.get(`${m.page}-${m.column}`) || []), t.x]);
+  });
+  const middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  const sure = order.map((m, i) => ({page: m.page, column: m.column, y: m.y, n: verdict.value[i]})).filter((_, i) => verdict.state[i] === 'ok');
+  const used = new Set(sure.map(m => m.n)), found = [];
+  const before = (a, b) => a.page - b.page || a.column - b.column || a.y - b.y;
+  for (const t of [...tokens].sort(before)) {
+    const usual = where.get(`${t.page}-${t.column}`);
+    if (!usual || usual.length < 2 || Math.abs(t.x - middle(usual)) > 0.015) continue;
+    if (used.has(t.n) || t.n < 1 || t.n > verdict.top + 10) continue;
+    if (order.some(m => m.page === t.page && m.column === t.column && Math.abs(m.y - t.y) < 0.012)) continue;
+    const all = [...sure, ...found].sort(before);
+    const prev = all.filter(m => before(m, t) < 0).at(-1), next = all.find(m => before(m, t) > 0);
+    if ((prev && prev.n >= t.n) || (next && next.n <= t.n)) continue;
+    found.push({page: t.page, column: t.column, y: Math.max(0, t.y - 0.003), n: t.n});
+    used.add(t.n);
+  }
+  return found.sort(before);
+}
