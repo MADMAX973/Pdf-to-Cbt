@@ -71,6 +71,35 @@ function ruleRows(ink, width, height) {
   return rows;
 }
 
+// The printed line between the two columns, as used for cutting: where it crosses the middle row, how much it
+// leans (pixels sideways per pixel down) and how much of the height it covers. Scans are
+// often a little crooked, so leans up to 2% (about 30 px over a page) are tried.
+function printedLine(ink, width, top, bottom) {
+  const rows = bottom - top + 1, centre = (top + bottom) / 2;
+  // ink grown 3 px to each side, so a thin line still counts when it wobbles
+  const grown = new Uint8Array(width * rows);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < width; x++) {
+      if (ink[(y + top) * width + x] === 1) grown.fill(1, y * width + Math.max(0, x - 3), y * width + Math.min(width, x + 4));
+    }
+  }
+  let best = {x: width / 2, lean: 0, strength: 0};
+  for (const lean of [0, ...Array.from({length: 10}, (_, i) => [(i + 1) * 0.002, -(i + 1) * 0.002]).flat()]) {
+    for (let x = Math.round(width * 0.35); x < width * 0.65; x++) {
+      let run = 0, covered = 0;
+      for (let y = 0; y < rows; y++) {
+        const at = Math.round(x + lean * (y + top - centre));
+        if (at >= 0 && at < width && y < rows - 1 && grown[y * width + at] === 1) { run++; continue; }
+        if (run >= 80) covered += run;
+        run = 0;
+      }
+      const strength = covered / Math.max(1, rows - 1);
+      if (strength > best.strength + 0.005) best = {x, lean, strength};
+    }
+  }
+  return best;
+}
+
 // The line between the two columns: its x position and how much of the height it covers.
 function divider(ink, width, top, bottom) {
   let best = {x: width / 2, strength: 0};
@@ -274,7 +303,10 @@ export function readPage(image) {
   const ink = inkOf(image);
   const top = Math.round(height * 0.04);
   const bottom = bodyEnd(ink, width, height);
+  // Straight split, used only to find the question numbers in each column.
   const middle = divider(ink, width, top, bottom);
+  // The printed line itself (it may lean); used to cut the questions and show the page.
+  const line = printedLine(ink, width, top, bottom);
   const columns = [[0, Math.round(middle.x) - 8], [Math.round(middle.x) + 8, width - 20]].map(([lo, hi]) => {
     const words = wordsIn(ink, width, lo, hi, top, bottom - 6);
     const {marks, slope, first} = columnMarks(words, Math.round(height * 0.075));
@@ -287,7 +319,9 @@ export function readPage(image) {
       lines: [...new Set(words.map(b => b[1]))].sort((a, b) => a - b).map(y => y / height),
     };
   });
-  return {top: top / height, bottom: bottom / height, mid: middle.x / width, strength: middle.strength, columns};
+  const centre = (top + bottom) / 2;
+  return {top: top / height, bottom: bottom / height, mid: (line.x + line.lean * (height / 2 - centre)) / width,
+    lean: line.lean * height / width, strength: line.strength, columns};
 }
 
 // Two kinds of question numbers: ones that stick out to the left of the text, and
@@ -317,10 +351,13 @@ export function guessColumns(pages) {
   return together > 0.6 * Math.max(left, right) ? 'left' : 'two';
 }
 
-// Pages whose divider is hard to see (figures break it) use the usual one.
+// A page's printed divider is believed when it covers this much of the page height.
+const FOUND = 0.4;
+
+// Pages whose divider is hard to see (no printed line, or figures hide it) use the usual one.
 export function proposeMarks(pages) {
   chooseMarks(pages);
-  const strong = pages.filter(p => p.strength > 0.5);
+  const strong = pages.filter(p => p.strength >= FOUND);
   const usual = strong.length ? median(strong.map(p => p.mid)) : 0.5;
   const columns = guessColumns(strong.length ? strong : pages);
   const marks = [];
@@ -331,11 +368,10 @@ export function proposeMarks(pages) {
   });
   return {
     columns, marks,
-    pages: pages.map(p => ({
-      top: p.top, bottom: p.bottom,
-      mid: p.strength < 0.5 || Math.abs(p.mid - usual) > 0.08 ? usual : p.mid,
-      lines: p.columns.map(c => c.lines),
-    })),
+    pages: pages.map(p => {
+      const own = p.strength >= FOUND && Math.abs(p.mid - usual) <= 0.08;
+      return {top: p.top, bottom: p.bottom, mid: own ? p.mid : usual, lean: own ? p.lean : 0, lines: p.columns.map(c => c.lines)};
+    }),
   };
 }
 

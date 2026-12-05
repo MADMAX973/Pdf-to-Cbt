@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import {API, OFFLINE, api, sendJson, subjectName} from './api.js';
-import {judge, keyOf} from './markcheck.js';
+import {judge, keyOf, lineAt} from './markcheck.js';
 import {Attempt, TestPanel} from './test.jsx';
 import {KeyPanel} from './key.jsx';
 import './style.css';
@@ -195,14 +195,14 @@ function Marks({paperId, scan, pages, onDone}) {
   const shown = m => columns === 'two' || m.column === 0;
   const order = marks.filter(shown).sort((a, b) => a.page - b.page || a.column - b.column || a.y - b.y);
   const here = order.filter(m => m.page === index + 1);
-  const mid = scan.pages[index].mid;
+  const page = scan.pages[index];
   const verdict = judge(order, reads);
   const checked = reads.size > 0;
 
   function tap(e) {
     const box = e.currentTarget.getBoundingClientRect();
     const y = (e.clientY - box.top) / box.height, x = (e.clientX - box.left) / box.width;
-    const column = x < mid ? 0 : 1;
+    const column = x < lineAt(page, y) ? 0 : 1;
     if (columns === 'left' && column === 1) return;
     const near = here.find(m => m.column === column && Math.abs(m.y + 0.007 - y) < 0.015);
     setMarks(near ? marks.filter(m => m !== near) : [...marks, {page: index + 1, column, y: Math.max(0, y - 0.007)}]);
@@ -257,11 +257,13 @@ function Marks({paperId, scan, pages, onDone}) {
     </div>
     <div className="markPage" onClick={tap}>
       <img src={API + pages[index].image_url} alt={'Page ' + (index + 1)} draggable="false"/>
-      <i className="markMid" style={{left: mid * 100 + '%'}}/>
+      <svg className="markMid" viewBox="0 0 1 1" preserveAspectRatio="none">
+        <line x1={lineAt(page, 0)} y1="0" x2={lineAt(page, 1)} y2="1" vectorEffect="non-scaling-stroke"/></svg>
       {here.map(m => {
         const at = order.indexOf(m), state = verdict.state[at], read = verdict.value[at];
         return <b key={m.column + '-' + m.y} className={'markLine' + (state === 'doubtful' ? ' doubt' : '')}
-          style={{top: m.y * 100 + '%', left: m.column ? mid * 100 + '%' : 0, width: (m.column ? 1 - mid : mid) * 100 + '%'}}>
+          style={{top: m.y * 100 + '%', left: m.column ? lineAt(page, m.y) * 100 + '%' : 0,
+            width: (m.column ? 1 - lineAt(page, m.y) : lineAt(page, m.y)) * 100 + '%'}}>
           <span>{at + 1}{state === 'doubtful' ? ' ?' : state === 'ok' && read !== at + 1 ? ` · reads ${read}` : ''}</span></b>;
       })}
     </div>

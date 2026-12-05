@@ -3,6 +3,7 @@
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {extractQuestions, groupLines, readKey} from './extractor.js';
 import {closeEngine, readCrop} from './ocr.js';
+import {lineAt} from '../markcheck.js';
 import {cutQuestions, proposeMarks, readPage} from './scan.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
@@ -281,7 +282,7 @@ export function scanPaper(file, lastPage) {
 // The small picture beside a mark, enlarged, for OCR. Two ways to cut it: a wide one made black and white
 // (copes with the column divider and faint scans) and a tight grey one (for numbers the first misses).
 function cropBesideMark(sheet, crop, scan, mark, tight) {
-  const {width, height} = sheet, mid = scan.pages[mark.page - 1].mid;
+  const {width, height} = sheet, mid = lineAt(scan.pages[mark.page - 1], mark.y);
   const [from, to] = mark.column ? [mid, 1] : [0, mid];
   const left = tight ? 0 : 0.05, right = tight ? 0.20 : 0.30, below = tight ? 0.016 : 0.017;
   const x = Math.max(0, Math.floor((from - left) * width)), y = Math.max(0, Math.floor((mark.y - 0.003) * height));
@@ -351,18 +352,26 @@ export function cutScan(file, scan, save) {
       const rgba = sheet.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, width, height).data;
       const dark = new Uint8Array(width * height);
       for (let i = 0; i < dark.length; i++) dark[i] = rgba[i * 4] * 0.299 + rgba[i * 4 + 1] * 0.587 + rgba[i * 4 + 2] * 0.114 < 175 ? 1 : 0;
+      // The printed line between the columns (it may lean); the cut keeps clear of it.
+      const geometry = scan.pages[number - 1], gap = 0.004 * width;
+      const lineX = y => lineAt(geometry, y / height) * width;
+      const edgeOf = (column, y) => column ? [lineX(y) + gap, width] : [0, lineX(y) - gap];
       // The same line is used under one question and above the next, so they never overlap.
       const seams = new Map();
-      const seamAt = (box, y, x0, x1) => {
-        const key = box[0] + '/' + y;
-        if (!seams.has(key)) seams.set(key, findSeam(dark, width, height, x0, x1, Math.round(y * height)));
+      const seamAt = (column, y) => {
+        const key = column + '/' + y;
+        if (!seams.has(key)) {
+          const [from, to] = edgeOf(column, y * height);
+          seams.set(key, findSeam(dark, width, height, Math.round(from), Math.round(to), Math.round(y * height)));
+        }
         return seams.get(key);
       };
-      for (const {n, i, box, seamTop, seamBottom} of parts.get(number)) {
-        const x0 = Math.round(box[0] * width), x1 = Math.round(box[2] * width);
+      for (const {n, i, box, column, seamTop, seamBottom} of parts.get(number)) {
         const y0 = Math.round(box[1] * height), y1 = Math.round(box[3] * height);
-        const top = seamTop ? seamAt(box, box[1], x0, x1) : null;
-        const bottom = seamBottom ? seamAt(box, box[3], x0, x1) : null;
+        const reach = [edgeOf(column, y0), edgeOf(column, y1)];
+        const x0 = Math.round(Math.min(...reach.map(r => r[0]))), x1 = Math.round(Math.max(...reach.map(r => r[1])));
+        const top = seamTop ? seamAt(column, box[1]) : null;
+        const bottom = seamBottom ? seamAt(column, box[3]) : null;
         const lines = (edge, flat) => edge || [{x: x0, y: flat}, {x: x1, y: flat}];
         const upper = lines(top, y0), lower = lines(bottom, y1);
         const ys = [...upper, ...lower].map(p => p.y);
@@ -370,6 +379,15 @@ export function cutScan(file, scan, save) {
         const context = crop.getContext('2d', {willReadFrequently: true});
         context.fillStyle = '#fff';
         context.fillRect(0, 0, crop.width, crop.height);
+        // First keep only what is on this column's side of the printed line, then cut between the question lines.
+        const [a0, a1] = edgeOf(column, base), [b0, b1] = edgeOf(column, base + crop.height);
+        context.beginPath();
+        context.moveTo(a0 - x0, 0);
+        context.lineTo(a1 - x0, 0);
+        context.lineTo(b1 - x0, crop.height);
+        context.lineTo(b0 - x0, crop.height);
+        context.closePath();
+        context.clip();
         context.beginPath();
         upper.forEach((p, k) => k ? context.lineTo(p.x - x0, p.y - base) : context.moveTo(p.x - x0, p.y - base));
         [...lower].reverse().forEach(p => context.lineTo(p.x - x0, p.y - base));

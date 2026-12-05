@@ -53,3 +53,8 @@ export function judge(order, reads) {
     twice: [...seen].filter(([, list]) => list.length > 1).map(([n]) => n),
   };
 }
+
+// The printed line between the two columns of a scanned page leans a little in many scans.
+// page.mid is where it crosses the middle of the page, page.lean how far it moves sideways
+// per unit of height (both as fractions of the page). Gives its x position at height y.
+export const lineAt = (page, y) => page.mid + (page.lean || 0) * (y - 0.5);
