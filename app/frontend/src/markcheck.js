@@ -58,3 +58,13 @@ export function judge(order, reads) {
 // page.mid is where it crosses the middle of the page, page.lean how far it moves sideways
 // per unit of height (both as fractions of the page). Gives its x position at height y.
 export const lineAt = (page, y) => page.mid + (page.lean || 0) * (y - 0.5);
+
+// Two marks at the same spot (same page, column and height) are one mark.
+export function withoutDuplicates(marks) {
+  const kept = [];
+  for (const m of [...marks].sort((a, b) => a.page - b.page || a.column - b.column || a.y - b.y)) {
+    const last = kept.at(-1);
+    if (!last || last.page !== m.page || last.column !== m.column || m.y - last.y >= 0.004) kept.push(m);
+  }
+  return kept;
+}

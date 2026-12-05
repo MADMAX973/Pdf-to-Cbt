@@ -4,6 +4,8 @@
 // Images are {data: grey values, width, height}, about 1600 pixels wide.
 // Positions returned are fractions of the page, so any picture size can use them.
 
+import {withoutDuplicates} from '../markcheck.js';
+
 // Dark compared with its surroundings, so shadows in photos do not count.
 function inkOf({data, width, height}) {
   const sums = new Float64Array((width + 1) * (height + 1));
@@ -367,7 +369,7 @@ export function proposeMarks(pages) {
     }
   });
   return {
-    columns, marks,
+    columns, marks: withoutDuplicates(marks),
     pages: pages.map(p => {
       const own = p.strength >= FOUND && Math.abs(p.mid - usual) <= 0.08;
       return {top: p.top, bottom: p.bottom, mid: own ? p.mid : usual, lean: own ? p.lean : 0, lines: p.columns.map(c => c.lines)};

@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import {API, OFFLINE, api, sendJson, subjectName} from './api.js';
-import {judge, keyOf, lineAt} from './markcheck.js';
+import {judge, keyOf, lineAt, withoutDuplicates} from './markcheck.js';
 import {Attempt, TestPanel} from './test.jsx';
 import {KeyPanel} from './key.jsx';
 import './style.css';
@@ -185,7 +185,7 @@ function useProgress(active) {
 // For scanned papers: the app guesses where each question starts; the user fixes the guesses.
 function Marks({paperId, scan, pages, onDone}) {
   const [columns, setColumns] = useState(scan.columns);
-  const [marks, setMarks] = useState(scan.marks);
+  const [marks, setMarks] = useState(() => withoutDuplicates(scan.marks));
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -205,7 +205,8 @@ function Marks({paperId, scan, pages, onDone}) {
     const column = x < lineAt(page, y) ? 0 : 1;
     if (columns === 'left' && column === 1) return;
     const near = here.find(m => m.column === column && Math.abs(m.y + 0.007 - y) < 0.015);
-    setMarks(near ? marks.filter(m => m !== near) : [...marks, {page: index + 1, column, y: Math.max(0, y - 0.007)}]);
+    setMarks(near ? marks.filter(m => !(m.page === near.page && m.column === near.column && Math.abs(m.y - near.y) < 0.004))
+      : [...marks, {page: index + 1, column, y: Math.max(0, y - 0.007)}]);
   }
 
   // Optional: reads the number beside each mark (OCR) and flags marks that do not look right.
@@ -261,7 +262,7 @@ function Marks({paperId, scan, pages, onDone}) {
         <line x1={lineAt(page, 0)} y1="0" x2={lineAt(page, 1)} y2="1" vectorEffect="non-scaling-stroke"/></svg>
       {here.map(m => {
         const at = order.indexOf(m), state = verdict.state[at], read = verdict.value[at];
-        return <b key={m.column + '-' + m.y} className={'markLine' + (state === 'doubtful' ? ' doubt' : '')}
+        return <b key={at} className={'markLine' + (state === 'doubtful' ? ' doubt' : '')}
           style={{top: m.y * 100 + '%', left: m.column ? lineAt(page, m.y) * 100 + '%' : 0,
             width: (m.column ? 1 - lineAt(page, m.y) : lineAt(page, m.y)) * 100 + '%'}}>
           <span>{at + 1}{state === 'doubtful' ? ' ?' : state === 'ok' && read !== at + 1 ? ` · reads ${read}` : ''}</span></b>;
