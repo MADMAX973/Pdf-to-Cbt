@@ -53,6 +53,8 @@ Each question is shown as a picture cut from your PDF, so diagrams and equations
 
 **Scanned papers (pictures of pages).** There is no text to read, so the app guesses where each question starts and shows red marks. Go through every page, tap beside a question number to add a missed mark and tap a mark to remove a wrong one. Question numbers follow the order of the marks, so one missed or extra mark shifts all the later ones. Scanned answer keys cannot be read; type the key in.
 
+**Check marks with OCR (optional).** Below the page, this button reads the printed number beside each mark and shows what it found. Marks where no number could be read, or the number does not fit, turn orange; the page also says where the printed numbers first stop matching the marks (an extra or missing mark is just before that) and lists numbers it did not find. This is only a hint, because OCR can be wrong: an orange mark is often a real question. It takes a minute or two, runs on your device, and never reads question text. The website downloads about 10 MB the first time you use it, and keeps it for offline use; the Android app has it built in.
+
 **Not supported:** options labelled `(A)`, and bonus or double-answer questions (those are left unscored). Options should be `(1)` to `(4)`. Subject headings read: Physics, Chemistry, Biology, Botany, Zoology. PDFs must be 100 MB or smaller.
 
 If a paper has other material after its questions, set **Last question page** before extracting.

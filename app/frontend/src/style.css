@@ -116,5 +116,14 @@
 .markMid{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #3b6fd4;pointer-events:none}
 .markLine{position:absolute;height:0;border-top:2px solid #e03131;pointer-events:none;font-weight:400}
 .markLine span{position:absolute;left:2px;top:-17px;background:#e03131;color:white;font:600 11px 'DM Sans',sans-serif;padding:1px 5px;border-radius:4px}
+.markLine.doubt{border-top-color:#f08c00}
+.markLine.doubt span{background:#f08c00}
+.ocrBox{margin:4px 0 8px;display:flex;flex-direction:column;gap:8px}
+.ocrBox small{color:#707b8e;font-size:12px}
+.ocrNote{border:1px solid #e1e6ef;border-radius:8px;padding:8px 12px;font-size:14px}
+.ocrNote p{margin:4px 0}
+.jumps{display:flex;flex-wrap:wrap;gap:6px}
+.plain.jump{padding:2px 10px;border:1px solid #cfd6e4;border-radius:12px;font-size:13px}
+.plain.jump small{color:#707b8e}
 .marks .cut{width:100%;margin-top:12px}
 footer a{color:#66748d}

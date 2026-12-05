@@ -2,6 +2,7 @@
 // the question images.
 import * as pdfjs from './vendor/pdf.min.mjs';
 import {extractQuestions, groupLines, readKey} from './extractor.js';
+import {closeEngine, readCrop} from './ocr.js';
 import {cutQuestions, proposeMarks, readPage} from './scan.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
@@ -274,6 +275,60 @@ export function scanPaper(file, lastPage) {
     sheet.width = sheet.height = 0;
     say('');
     return proposeMarks(pages);
+  });
+}
+
+// The small picture beside a mark, enlarged, for OCR. Two ways to cut it: a wide one made black and white
+// (copes with the column divider and faint scans) and a tight grey one (for numbers the first misses).
+function cropBesideMark(sheet, crop, scan, mark, tight) {
+  const {width, height} = sheet, mid = scan.pages[mark.page - 1].mid;
+  const [from, to] = mark.column ? [mid, 1] : [0, mid];
+  const left = tight ? 0 : 0.05, right = tight ? 0.20 : 0.30, below = tight ? 0.016 : 0.017;
+  const x = Math.max(0, Math.floor((from - left) * width)), y = Math.max(0, Math.floor((mark.y - 0.003) * height));
+  const w = Math.max(1, Math.floor((from + (to - from) * right) * width) - x), h = Math.max(1, Math.ceil((mark.y + below) * height) - y);
+  const ZOOM_IN = 3, BORDER = 30;
+  crop.width = w * ZOOM_IN + 2 * BORDER;
+  crop.height = h * ZOOM_IN + 2 * BORDER;
+  const g = crop.getContext('2d', {willReadFrequently: true});
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, crop.width, crop.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(sheet, x, y, w, h, BORDER, BORDER, w * ZOOM_IN, h * ZOOM_IN);
+  if (!tight) {
+    const picture = g.getImageData(BORDER, BORDER, w * ZOOM_IN, h * ZOOM_IN);
+    const px = picture.data;
+    for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = px[i] > 140 ? 255 : 0;
+    g.putImageData(picture, BORDER, BORDER);
+  }
+  return crop;
+}
+
+// OCR check for scanned papers: the number printed beside each mark, or null if none is read.
+export function readMarkNumbers(file, scan, marks) {
+  return withDocument(file, async doc => {
+    const sheet = newCanvas(1, 1), crop = newCanvas(1, 1), numbers = new Array(marks.length).fill(null);
+    const pages = [...new Set(marks.map(m => m.page))].sort((a, b) => a - b);
+    let done = 0;
+    try {
+      say('Loading the OCR files…');
+      for (const number of pages) {
+        const page = await doc.getPage(number);
+        await renderPage(page, SCAN_WIDTH / page.getViewport({scale: 1}).width, sheet);
+        for (let i = 0; i < marks.length; i++) {
+          if (marks[i].page !== number) continue;
+          say(`Reading numbers: ${++done} of ${marks.length}`);
+          const tooLong = 'Reading a number took too long. Close other apps and try again.';
+          numbers[i] = await within(120, readCrop(cropBesideMark(sheet, crop, scan, marks[i], false)), tooLong);
+          if (numbers[i] === null) numbers[i] = await within(120, readCrop(cropBesideMark(sheet, crop, scan, marks[i], true)), tooLong);
+        }
+        page.cleanup();
+      }
+    } finally {
+      sheet.width = sheet.height = crop.width = crop.height = 0;
+      say('');
+      await closeEngine();
+    }
+    return numbers;
   });
 }
 

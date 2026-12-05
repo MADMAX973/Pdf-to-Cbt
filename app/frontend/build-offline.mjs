@@ -82,6 +82,7 @@ if ('serviceWorker' in navigator) {
 const files = readdirSync(out, {recursive: true, withFileTypes: true})
   .filter(f => f.isFile() && !/^(LICENSE|\.nojekyll$|sw\.js$)/.test(f.name))
   .map(f => path.relative(out, path.join(f.parentPath, f.name)).split(path.sep).join('/'))
+  .filter(f => !f.startsWith('ocr/'))   // the optional OCR files are saved only when first used
   .sort();
 const hash = createHash('sha1');
 for (const f of files) hash.update(readFileSync(path.join(out, f)));
@@ -103,8 +104,23 @@ self.addEventListener('activate', event => {
     .then(() => self.clients.claim()));
 });
 
+// The OCR files (about 10 MB) are only fetched when the user asks for the check; keep them once fetched.
+const OCR = 'ocr-files';
+async function ocrFile(request) {
+  const cache = await caches.open(OCR);
+  const saved = await cache.match(request);
+  if (saved) return saved;
+  const reply = await fetch(request);
+  if (reply.ok) cache.put(request, reply.clone());
+  return reply;
+}
+
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  if (new URL(event.request.url).pathname.includes('/ocr/')) {
+    event.respondWith(ocrFile(event.request));
+    return;
+  }
   event.respondWith(caches.open(CACHE)
     .then(cache => cache.match(event.request, {ignoreSearch: true}))
     .then(saved => saved || fetch(event.request)));

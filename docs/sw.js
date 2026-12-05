@@ -1,6 +1,6 @@
 // Saves the app's own files so it opens without internet. PDFs are never cached.
 // The name changes whenever a file changes, which replaces the old copy.
-const CACHE = 'pdf-cbt-8db648730e';
+const CACHE = 'pdf-cbt-f63dcb5550';
 const FILES = [
  "./",
  "app.css",
@@ -45,8 +45,23 @@ self.addEventListener('activate', event => {
     .then(() => self.clients.claim()));
 });
 
+// The OCR files (about 10 MB) are only fetched when the user asks for the check; keep them once fetched.
+const OCR = 'ocr-files';
+async function ocrFile(request) {
+  const cache = await caches.open(OCR);
+  const saved = await cache.match(request);
+  if (saved) return saved;
+  const reply = await fetch(request);
+  if (reply.ok) cache.put(request, reply.clone());
+  return reply;
+}
+
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  if (new URL(event.request.url).pathname.includes('/ocr/')) {
+    event.respondWith(ocrFile(event.request));
+    return;
+  }
   event.respondWith(caches.open(CACHE)
     .then(cache => cache.match(event.request, {ignoreSearch: true}))
     .then(saved => saved || fetch(event.request)));

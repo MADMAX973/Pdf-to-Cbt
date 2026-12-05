@@ -1,7 +1,7 @@
 // Stands in for the Python backend in the offline app. The screens call api()
 // with the same addresses; here the work is done on this device and kept in the
 // browser's own database. Mirrors backend/app/{main,attempts,answerkey}.py.
-import {cutScan, extractPaper, findAnswerTable, previewPages, scanPaper} from './reader.js';
+import {cutScan, extractPaper, findAnswerTable, previewPages, readMarkNumbers, scanPaper} from './reader.js';
 
 export const API = '';
 // Screens show the features that exist only in this version.
@@ -202,13 +202,29 @@ async function extract(id, lastPage) {
   }
 }
 
+const validMarks = (marks, scan) => Array.isArray(marks) && marks.every(m => Number.isInteger(m.page) && m.page >= 1
+  && m.page <= scan.pages.length && (m.column === 0 || m.column === 1) && m.y >= 0 && m.y <= 1);
+
+// OCR check of a scanned paper: the number printed beside each given mark (null if none is read).
+async function readNumbers(id, {marks}) {
+  const record = await loadPaper(id);
+  if (!record.scan) fail(400, 'Find the question starts first.');
+  if (!validMarks(marks, record.scan)) fail(400, 'The marks are not valid.');
+  const pdf = await get('files', `${id}/pdf`) || fail(404, 'The PDF is missing. Please upload it again.');
+  try {
+    const numbers = await readMarkNumbers(pdf, record.scan, marks);
+    return {reads: marks.map((m, i) => ({page: m.page, column: m.column, y: m.y, number: numbers[i]}))};
+  } catch (x) {
+    if (x instanceof Failure) throw x;
+    fail(422, `Could not read the numbers: ${x?.message || x}`);
+  }
+}
+
 // Cuts a scanned paper at the marks the user has checked.
 async function cutPaper(id, {columns, marks}) {
   const record = await loadPaper(id);
   if (!record.scan) fail(400, 'Find the question starts first.');
-  const valid = Array.isArray(marks) && marks.every(m => Number.isInteger(m.page) && m.page >= 1
-    && m.page <= record.scan.pages.length && (m.column === 0 || m.column === 1) && m.y >= 0 && m.y <= 1);
-  if (!valid || (columns !== 'left' && columns !== 'two')) fail(400, 'The marks are not valid.');
+  if (!validMarks(marks, record.scan) || (columns !== 'left' && columns !== 'two')) fail(400, 'The marks are not valid.');
   const scan = {...record.scan, columns, marks};
   if (!marks.some(m => columns === 'two' || m.column === 0)) fail(400, 'Mark at least one question first.');
   const pdf = await get('files', `${id}/pdf`) || fail(404, 'The PDF is missing. Please upload it again.');
@@ -487,6 +503,7 @@ const ROUTES = [
   ['POST', /^\/api\/papers\/(\w+)\/key$/, ([id], body) => saveKey(id, body.key)],
   ['POST', /^\/api\/papers\/(\w+)\/key\/read$/, ([id], body) => readKeyFromPdf(id, body?.get('file'))],
   ['POST', /^\/api\/papers\/(\w+)\/scan$/, ([id], body) => cutPaper(id, body)],
+  ['POST', /^\/api\/papers\/(\w+)\/ocr$/, ([id], body) => readNumbers(id, body)],
   ['POST', /^\/api\/papers\/(\w+)\/subjects$/, ([id], body) => setSubjects(id, body)],
   ['GET', /^\/api\/attempts\/(\w+)$/, ([id]) => getAttempt(id)],
   ['DELETE', /^\/api\/attempts\/(\w+)$/, ([id]) => discard(id)],

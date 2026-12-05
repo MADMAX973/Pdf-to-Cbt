@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Upload, FileText, CheckCircle2, AlertCircle, BookOpen} from 'lucide-react';
 import {API, OFFLINE, api, sendJson, subjectName} from './api.js';
+import {judge, keyOf} from './markcheck.js';
 import {Attempt, TestPanel} from './test.jsx';
 import {KeyPanel} from './key.jsx';
 import './style.css';
@@ -187,12 +188,16 @@ function Marks({paperId, scan, pages, onDone}) {
   const [marks, setMarks] = useState(scan.marks);
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
-  const progress = useProgress(busy);
+  const [checking, setChecking] = useState(false);
+  const progress = useProgress(busy || checking);
+  const [reads, setReads] = useState(() => new Map());
   const [error, setError] = useState('');
   const shown = m => columns === 'two' || m.column === 0;
   const order = marks.filter(shown).sort((a, b) => a.page - b.page || a.column - b.column || a.y - b.y);
   const here = order.filter(m => m.page === index + 1);
   const mid = scan.pages[index].mid;
+  const verdict = judge(order, reads);
+  const checked = reads.size > 0;
 
   function tap(e) {
     const box = e.currentTarget.getBoundingClientRect();
@@ -201,6 +206,30 @@ function Marks({paperId, scan, pages, onDone}) {
     if (columns === 'left' && column === 1) return;
     const near = here.find(m => m.column === column && Math.abs(m.y + 0.007 - y) < 0.015);
     setMarks(near ? marks.filter(m => m !== near) : [...marks, {page: index + 1, column, y: Math.max(0, y - 0.007)}]);
+  }
+
+  // Optional: reads the number beside each mark (OCR) and flags marks that do not look right.
+  async function check() {
+    setChecking(true);
+    setError('');
+    try {
+      const todo = order.filter(m => !reads.has(keyOf(m)));
+      const got = await api(`/api/papers/${paperId}/ocr`, sendJson({marks: todo}), 'Could not read the numbers');
+      const next = new Map(reads);
+      got.reads.forEach(r => next.set(keyOf(r), r.number));
+      setReads(next);
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  // Jumps to the next page (after this one, then from the start) that has an orange mark.
+  function nextDoubtful() {
+    const pagesWith = [...new Set(order.filter((_, i) => verdict.state[i] === 'doubtful').map(m => m.page))].sort((a, b) => a - b);
+    const next = pagesWith.find(p => p > index + 1) ?? pagesWith[0];
+    if (next) setIndex(next - 1);
   }
 
   async function cut() {
@@ -229,13 +258,37 @@ function Marks({paperId, scan, pages, onDone}) {
     <div className="markPage" onClick={tap}>
       <img src={API + pages[index].image_url} alt={'Page ' + (index + 1)} draggable="false"/>
       <i className="markMid" style={{left: mid * 100 + '%'}}/>
-      {here.map(m => <b key={m.column + '-' + m.y} className="markLine"
-        style={{top: m.y * 100 + '%', left: m.column ? mid * 100 + '%' : 0, width: (m.column ? 1 - mid : mid) * 100 + '%'}}>
-        <span>{order.indexOf(m) + 1}</span></b>)}
+      {here.map(m => {
+        const at = order.indexOf(m), state = verdict.state[at], read = verdict.value[at];
+        return <b key={m.column + '-' + m.y} className={'markLine' + (state === 'doubtful' ? ' doubt' : '')}
+          style={{top: m.y * 100 + '%', left: m.column ? mid * 100 + '%' : 0, width: (m.column ? 1 - mid : mid) * 100 + '%'}}>
+          <span>{at + 1}{state === 'doubtful' ? ' ?' : state === 'ok' && read !== at + 1 ? ` · reads ${read}` : ''}</span></b>;
+      })}
     </div>
     <div className="nav">
       <button className="btn" disabled={index === 0} onClick={() => setIndex(index - 1)}>Previous page</button>
       <button className="btn" disabled={index === pages.length - 1} onClick={() => setIndex(index + 1)}>Next page</button>
+    </div>
+    <div className="ocrBox">
+      <button className="btn" disabled={busy || checking || !order.length || order.every(m => reads.has(keyOf(m)))} onClick={check}>
+        {checking ? (progress || 'Reading numbers…') : checked ? 'Check new marks with OCR' : 'Check marks with OCR (optional)'}
+      </button>
+      {!checked && <small>Reads the printed number beside each mark and points out marks that look wrong. It only gives hints; you decide. Takes a minute or two. The first time on the website it downloads about 10 MB.</small>}
+      {checked && <div className="ocrNote">
+        <p>A number was read beside <b>{verdict.confirmed}</b> of {order.length} marks.
+          {verdict.doubtful > 0 && <> <b>{verdict.doubtful}</b> are orange ("?"): no number was read there, or it does not fit the marks around it.</>}
+          {verdict.twice.length > 0 && <> Read twice: {verdict.twice.join(', ')}.</>}</p>
+        {verdict.firstOff && <p>The printed numbers first stop matching the marks at mark {verdict.firstOff.at} (it reads {verdict.firstOff.read}, page {verdict.firstOff.page}). An extra or a missing mark is just before it.
+          <button className="plain jump" onClick={() => setIndex(verdict.firstOff.page - 1)}>Open page {verdict.firstOff.page}</button></p>}
+        {verdict.doubtful > 0 && <button className="btn" onClick={nextDoubtful}>Go to the next page with an orange mark</button>}
+        {verdict.missing.length > 0 && <>
+          <p>Numbers not found. Each is a mark that may be missing, or one whose number could not be read. Tap one to open the page where it should be:</p>
+          <div className="jumps">{verdict.missing.slice(0, 60).map(x =>
+            <button key={x.n} className="plain jump" onClick={() => setIndex(x.from - 1)}>
+              <b>{x.n}</b> <small>{x.from === x.to ? 'p.' + x.from : `p.${x.from}–${x.to}`}</small></button>)}</div></>}
+        {!verdict.doubtful && !verdict.missing.length && <p>Every number from 1 to {verdict.top} was found once.</p>}
+        <p><small>These are hints from OCR, which can be wrong: an orange mark is often a real question whose number could not be read. Look at each one before you change it.</small></p>
+      </div>}
     </div>
     <button className="btn cut" disabled={busy || !order.length} onClick={cut}>
       {busy ? (progress || 'Cutting…') : `Cut ${order.length} questions`}
