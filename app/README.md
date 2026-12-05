@@ -33,7 +33,7 @@ This rewrites `docs/`. Commit and push it; the site updates from `main`, folder 
 2. Download the `pdf-to-mock-test-signed-apk` file from the run.
 3. Create a GitHub release with tag `v1.0.2` (same number) and attach the APK.
 
-Installed apps built with a version number see "Update available" the next time they open with internet. The signed build needs the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`. Keep a backup of the signing key; without it, updates cannot install over existing installs.
+Installed apps built with a version number see "Update available" the next time they open with internet. The signed build needs the repository secrets `KEYSTORE_BASE64` and `KEYSTORE_PASSWORD`.
 
 ## Privacy
 
